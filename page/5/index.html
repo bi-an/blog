@@ -188,6 +188,168 @@
   
   
   <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="en, zh_CN">
+    <link itemprop="mainEntityOfPage" href="https://bi-an.github.io/blog/2025/11/26/tech/concurrent/concurrency-debugging-tools/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/blog/images/avatar.gif">
+      <meta itemprop="name" content="bi-an">
+      <meta itemprop="description" content="">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="江南人物的博客">
+    </span>
+      <header class="post-header">
+        <h2 class="post-title" itemprop="name headline">
+          
+            <a href="/blog/2025/11/26/tech/concurrent/concurrency-debugging-tools/" class="post-title-link" itemprop="url">并发调试工具</a>
+        </h2>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">Posted on</span>
+
+              <time title="Created: 2025-11-26 10:32:15" itemprop="dateCreated datePublished" datetime="2025-11-26T10:32:15+00:00">2025-11-26</time>
+            </span>
+              <span class="post-meta-item">
+                <span class="post-meta-item-icon">
+                  <i class="far fa-calendar-check"></i>
+                </span>
+                <span class="post-meta-item-text">Edited on</span>
+                <time title="Modified: 2026-12-21 08:33:16" itemprop="dateModified" datetime="2026-12-21T08:33:16+00:00">2026-12-21</time>
+              </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">In</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/blog/categories/concurrent/" itemprop="url" rel="index"><span itemprop="name">concurrent</span></a>
+                </span>
+            </span>
+
+          
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+          <h2 id="常用-C-并发调试工具-ThreadSanitizer-TSan">常用 C++ 并发调试工具 ThreadSanitizer (TSan)</h2>
+<ul>
+<li>LLVM/Clang 提供的运行时检测工具
+<ul>
+<li>能精准捕获 数据竞争，输出冲突内存地址、访问栈回溯和涉及线程</li>
+</ul>
+</li>
+<li>Helgrind (Valgrind 工具集)
+<ul>
+<li>专门用于检测 死锁 和 锁误用</li>
+<li>通过监视线程对共享内存的访问来发现潜在冲突</li>
+</ul>
+</li>
+<li>rr (Record and Replay Debugger)
+<ul>
+<li>可以记录程序执行过程并重放</li>
+<li>适合调试 难以复现的并发 bug，如竞态条件和原子性问题</li>
+</ul>
+</li>
+<li>Clang Static Analyzer
+<ul>
+<li>静态分析工具，在编译阶段发现潜在的并发问题</li>
+<li>可检测未加锁访问共享变量、内存序错误等</li>
+</ul>
+</li>
+<li>PVS-Studio
+<ul>
+<li>商业静态分析工具</li>
+<li>能在 CI 流程中提前发现并发安全隐患</li>
+</ul>
+</li>
+</ul>
+<p>适用场景</p>
+<ul>
+<li>数据竞争 (Data Race) → 使用 ThreadSanitizer</li>
+<li>死锁 (Deadlock) → 使用 Helgrind</li>
+<li>难复现的竞态条件 → 使用 rr</li>
+</ul>
+<p>编译阶段预防 → 使用 Clang Static Analyzer / PVS-Studio</p>
+<p>这些工具往往需要结合使用：例如 TSan + Helgrind + rr 的组合拳，可以覆盖运行时检测、死锁分析和重放调试<br>
+，从而大幅提升并发问题定位效率</p>
+<table>
+<thead>
+<tr>
+<th>工具</th>
+<th>语言/平台</th>
+<th>主要功能</th>
+<th>适用场景</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ThreadSanitizer</td>
+<td>C/C++ (Clang/LLVM)</td>
+<td>数据竞争检测</td>
+<td>运行时发现共享变量冲突</td>
+</tr>
+<tr>
+<td>Helgrind</td>
+<td>C/C++ (Valgrind)</td>
+<td>死锁检测、锁误用</td>
+<td>多线程同步问题</td>
+</tr>
+<tr>
+<td>rr</td>
+<td>C/C++ (Linux)</td>
+<td>执行记录与重放</td>
+<td>难复现的竞态条件</td>
+</tr>
+<tr>
+<td>Clang Static Analyzer</td>
+<td>C/C++</td>
+<td>静态分析并发隐患</td>
+<td>编译阶段预防</td>
+</tr>
+<tr>
+<td>PVS-Studio</td>
+<td>C/C++</td>
+<td>商业静态分析</td>
+<td>CI 流程集成</td>
+</tr>
+<tr>
+<td><strong>Oracle Thread Analyzer</strong></td>
+<td>Java (Oracle 工具链)</td>
+<td>线程可视化、死锁检测</td>
+<td>Java 并发调试</td>
+</tr>
+</tbody>
+</table>
+
+      
+    </div>
+
+    
+    
+    
+      <footer class="post-footer">
+        <div class="post-eof"></div>
+      </footer>
+  </article>
+  
+  
+  
+
+      
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="en, zh_CN">
     <link itemprop="mainEntityOfPage" href="https://bi-an.github.io/blog/2025/11/26/tech/cpp/optimize/performance-analysis-tools/">
 
     <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
@@ -219,7 +381,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-18 10:45:33" itemprop="dateModified" datetime="2026-12-18T10:45:33+00:00">2026-12-18</time>
+                <time title="Modified: 2026-12-21 08:33:16" itemprop="dateModified" datetime="2026-12-21T08:33:16+00:00">2026-12-21</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -441,7 +603,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-18 10:45:33" itemprop="dateModified" datetime="2026-12-18T10:45:33+00:00">2026-12-18</time>
+                <time title="Modified: 2026-12-21 08:33:16" itemprop="dateModified" datetime="2026-12-21T08:33:16+00:00">2026-12-21</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -516,7 +678,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-18 10:45:33" itemprop="dateModified" datetime="2026-12-18T10:45:33+00:00">2026-12-18</time>
+                <time title="Modified: 2026-12-21 08:33:16" itemprop="dateModified" datetime="2026-12-21T08:33:16+00:00">2026-12-21</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -589,7 +751,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-18 10:45:33" itemprop="dateModified" datetime="2026-12-18T10:45:33+00:00">2026-12-18</time>
+                <time title="Modified: 2026-12-21 08:33:16" itemprop="dateModified" datetime="2026-12-21T08:33:16+00:00">2026-12-21</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -711,7 +873,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-18 10:45:33" itemprop="dateModified" datetime="2026-12-18T10:45:33+00:00">2026-12-18</time>
+                <time title="Modified: 2026-12-21 08:33:16" itemprop="dateModified" datetime="2026-12-21T08:33:16+00:00">2026-12-21</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -916,7 +1078,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-18 10:45:33" itemprop="dateModified" datetime="2026-12-18T10:45:33+00:00">2026-12-18</time>
+                <time title="Modified: 2026-12-21 08:33:16" itemprop="dateModified" datetime="2026-12-21T08:33:16+00:00">2026-12-21</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -997,7 +1159,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-18 10:45:33" itemprop="dateModified" datetime="2026-12-18T10:45:33+00:00">2026-12-18</time>
+                <time title="Modified: 2026-12-21 08:33:16" itemprop="dateModified" datetime="2026-12-21T08:33:16+00:00">2026-12-21</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -1488,7 +1650,7 @@ sge_list（sge 数组，多个不同内存区域的 sge 可一起提交）。</l
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-18 10:45:33" itemprop="dateModified" datetime="2026-12-18T10:45:33+00:00">2026-12-18</time>
+                <time title="Modified: 2026-12-21 08:33:16" itemprop="dateModified" datetime="2026-12-21T08:33:16+00:00">2026-12-21</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -1822,7 +1984,7 @@ sge_list（sge 数组，多个不同内存区域的 sge 可一起提交）。</l
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-18 10:45:33" itemprop="dateModified" datetime="2026-12-18T10:45:33+00:00">2026-12-18</time>
+                <time title="Modified: 2026-12-21 08:33:16" itemprop="dateModified" datetime="2026-12-21T08:33:16+00:00">2026-12-21</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -2190,102 +2352,6 @@ sge_list（sge 数组，多个不同内存区域的 sge 可一起提交）。</l
   
   
 
-      
-  
-  
-  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="en, zh_CN">
-    <link itemprop="mainEntityOfPage" href="https://bi-an.github.io/blog/2025/09/16/tech/concurrent/memory-reclamation-in-concurrency/">
-
-    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
-      <meta itemprop="image" content="/blog/images/avatar.gif">
-      <meta itemprop="name" content="bi-an">
-      <meta itemprop="description" content="">
-    </span>
-
-    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
-      <meta itemprop="name" content="江南人物的博客">
-    </span>
-      <header class="post-header">
-        <h2 class="post-title" itemprop="name headline">
-          
-            <a href="/blog/2025/09/16/tech/concurrent/memory-reclamation-in-concurrency/" class="post-title-link" itemprop="url">并发中的内存回收</a>
-        </h2>
-
-        <div class="post-meta">
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-calendar"></i>
-              </span>
-              <span class="post-meta-item-text">Posted on</span>
-
-              <time title="Created: 2025-09-16 23:04:01" itemprop="dateCreated datePublished" datetime="2025-09-16T23:04:01+00:00">2025-09-16</time>
-            </span>
-              <span class="post-meta-item">
-                <span class="post-meta-item-icon">
-                  <i class="far fa-calendar-check"></i>
-                </span>
-                <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-18 10:45:33" itemprop="dateModified" datetime="2026-12-18T10:45:33+00:00">2026-12-18</time>
-              </span>
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-folder"></i>
-              </span>
-              <span class="post-meta-item-text">In</span>
-                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
-                  <a href="/blog/categories/concurrent/" itemprop="url" rel="index"><span itemprop="name">concurrent</span></a>
-                </span>
-            </span>
-
-          
-
-        </div>
-      </header>
-
-    
-    
-    
-    <div class="post-body" itemprop="articleBody">
-
-      
-          <h2 id="Hazard-Pointers（危险指针）">Hazard Pointers（危险指针）</h2>
-<p>✅ 作用：保护正在访问的指针，防止它被其他线程释放。</p>
-<p>每个线程维护一组“hazard slots”，用于声明当前正在使用的节点。</p>
-<p>在释放节点前，必须检查是否有线程将其标记为 hazard。如果有，就延迟释放。</p>
-<p>📌 优点：精细控制：每个指针都可以独立保护。</p>
-<p>快速释放：一旦没有线程标记该节点，就可以立即释放。</p>
-<p>⚠️ 缺点：每个线程需要维护额外的指针集合。</p>
-<p>实现复杂度较高，尤其在高并发场景下。</p>
-<h2 id="Epoch-Based-Reclamation（基于世代的回收）">Epoch-Based Reclamation（基于世代的回收）</h2>
-<p>✅ 作用：将所有线程的操作划分到一个“epoch”（时间段）中。</p>
-<p>每个线程在进入临界区时记录当前 epoch，退出时清除。</p>
-<p>被删除的节点会挂到当前 epoch 的垃圾列表中，只有当所有线程都离开该 epoch，才安全释放这些节点。</p>
-<p>📌 优点：实现简单，性能好，适合高吞吐量场景。</p>
-<p>不需要每个指针都单独保护。</p>
-<p>⚠️ 缺点：回收延迟：必须等待所有线程退出当前 epoch。</p>
-<p>对长时间运行的线程敏感，可能阻止垃圾回收。</p>
-<p>🧠 为什么需要它们？</p>
-<p>在 lock-free 数据结构中，节点可能被多个线程同时访问或修改。没有互斥锁保护时，直接释放内存可能导致：</p>
-<ul>
-<li>悬挂指针：其他线程还在访问被释放的节点。</li>
-<li>ABA 问题：节点被释放后地址复用，导致逻辑错误。</li>
-</ul>
-<figure class="highlight cpp"><figcaption><span>memory-reclamation-in-concurrency-01.cpp</span><a href="/blog/downloads/code/tech/concurrent/memory-reclamation-in-concurrency-01.cpp">view raw</a></figcaption><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br><span class="line">47</span><br><span class="line">48</span><br><span class="line">49</span><br><span class="line">50</span><br><span class="line">51</span><br><span class="line">52</span><br><span class="line">53</span><br><span class="line">54</span><br><span class="line">55</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// EBR: Epoch-Based Reclamation</span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;atomic&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;iostream&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;mutex&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;thread&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;unordered_map&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;vector&gt;</span></span></span><br><span class="line"></span><br><span class="line"><span class="keyword">constexpr</span> <span class="type">int</span> MAX_THREADS = <span class="number">4</span>;</span><br><span class="line"></span><br><span class="line">std::atomic&lt;<span class="type">int</span>&gt; global_epoch{<span class="number">0</span>};</span><br><span class="line">std::atomic&lt;<span class="type">bool</span>&gt; active[MAX_THREADS];</span><br><span class="line">std::atomic&lt;<span class="type">int</span>&gt; local_epoch[MAX_THREADS];</span><br><span class="line"></span><br><span class="line">std::mutex retire_mutex;</span><br><span class="line">std::unordered_map&lt;<span class="type">int</span>, std::vector&lt;<span class="type">int</span>*&gt;&gt; retire_list[<span class="number">3</span>];  <span class="comment">// 每个 epoch 的垃圾列表</span></span><br><span class="line"></span><br><span class="line"><span class="function"><span class="type">void</span> <span class="title">enter_critical</span><span class="params">(<span class="type">int</span> tid)</span> </span>{</span><br><span class="line">    active[tid].<span class="built_in">store</span>(<span class="literal">true</span>, std::memory_order_relaxed);</span><br><span class="line">    local_epoch[tid].<span class="built_in">store</span>(global_epoch.<span class="built_in">load</span>(std::memory_order_relaxed),</span><br><span class="line">                           std::memory_order_relaxed);</span><br><span class="line">}</span><br><span class="line"></span><br><span class="line"><span class="function"><span class="type">void</span> <span class="title">exit_critical</span><span class="params">(<span class="type">int</span> tid)</span> </span>{</span><br><span class="line">    active[tid].<span class="built_in">store</span>(<span class="literal">false</span>, std::memory_order_relaxed);</span><br><span class="line">}</span><br><span class="line"></span><br><span class="line"><span class="function"><span class="type">void</span> <span class="title">retire_node</span><span class="params">(<span class="type">int</span> tid, <span class="type">int</span>* node)</span> </span>{</span><br><span class="line">    <span class="function">std::lock_guard&lt;std::mutex&gt; <span class="title">lock</span><span class="params">(retire_mutex)</span></span>;</span><br><span class="line">    <span class="type">int</span> epoch = global_epoch.<span class="built_in">load</span>(std::memory_order_relaxed);</span><br><span class="line">    retire_list[epoch][tid].<span class="built_in">push_back</span>(node);</span><br><span class="line">}</span><br><span class="line"></span><br><span class="line"><span class="function"><span class="type">void</span> <span class="title">try_advance_epoch</span><span class="params">()</span> </span>{</span><br><span class="line">    <span class="type">int</span> current = global_epoch.<span class="built_in">load</span>(std::memory_order_relaxed);</span><br><span class="line">    <span class="keyword">for</span> (<span class="type">int</span> i = <span class="number">0</span>; i &lt; MAX_THREADS; ++i) {</span><br><span class="line">        <span class="keyword">if</span> (active[i].<span class="built_in">load</span>(std::memory_order_relaxed) &amp;&amp;</span><br><span class="line">            local_epoch[i].<span class="built_in">load</span>(std::memory_order_relaxed) != current) {</span><br><span class="line">            <span class="keyword">return</span>;  <span class="comment">// 有线程还在旧 epoch，不能推进</span></span><br><span class="line">        }</span><br><span class="line">    }</span><br><span class="line"></span><br><span class="line">    <span class="type">int</span> next_epoch = (current + <span class="number">1</span>) % <span class="number">3</span>;</span><br><span class="line">    global_epoch.<span class="built_in">store</span>(next_epoch, std::memory_order_relaxed);</span><br><span class="line"></span><br><span class="line">    <span class="comment">// 回收两代前的垃圾</span></span><br><span class="line">    <span class="type">int</span> reclaim_epoch = (next_epoch + <span class="number">1</span>) % <span class="number">3</span>;</span><br><span class="line">    <span class="function">std::lock_guard&lt;std::mutex&gt; <span class="title">lock</span><span class="params">(retire_mutex)</span></span>;</span><br><span class="line">    <span class="keyword">for</span> (<span class="keyword">auto</span>&amp; [tid, nodes] : retire_list[reclaim_epoch]) {</span><br><span class="line">        <span class="keyword">for</span> (<span class="keyword">auto</span> node : nodes) {</span><br><span class="line">            <span class="keyword">delete</span> node;</span><br><span class="line">        }</span><br><span class="line">        nodes.<span class="built_in">clear</span>();</span><br><span class="line">    }</span><br><span class="line">}</span><br></pre></td></tr></table></figure>
-
-      
-    </div>
-
-    
-    
-    
-      <footer class="post-footer">
-        <div class="post-eof"></div>
-      </footer>
-  </article>
-  
-  
-  
-
 
   
   <nav class="pagination">
@@ -2357,7 +2423,7 @@ sge_list（sge 数组，多个不同内存区域的 sge 可一起提交）。</l
       <div class="site-state-item site-state-posts">
           <a href="/blog/archives/">
         
-          <span class="site-state-item-count">149</span>
+          <span class="site-state-item-count">150</span>
           <span class="site-state-item-name">posts</span>
         </a>
       </div>
@@ -2370,7 +2436,7 @@ sge_list（sge 数组，多个不同内存区域的 sge 可一起提交）。</l
       <div class="site-state-item site-state-tags">
             <a href="/blog/tags/">
           
-        <span class="site-state-item-count">44</span>
+        <span class="site-state-item-count">45</span>
         <span class="site-state-item-name">tags</span></a>
       </div>
   </nav>

@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en, zh_CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=2">
+<meta name="theme-color" content="#222">
+<meta name="generator" content="Hexo 7.1.1">
+  <link rel="apple-touch-icon" sizes="180x180" href="/blog/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/blog/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/blog/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/blog/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/blog/css/main.css">
+
+<link rel="stylesheet" href="//fonts.googleapis.com/css?family=Lato:300,300italic,400,400italic,700,700italic&display=swap&subset=latin,latin-ext">
+<link rel="stylesheet" href="/blog/lib/font-awesome/css/all.min.css">
+
+<script id="hexo-configurations">
+    var NexT = window.NexT || {};
+    var CONFIG = {"hostname":"bi-an.github.io","root":"/blog/","scheme":"Muse","version":"7.8.0","exturl":false,"sidebar":{"position":"left","display":"post","padding":18,"offset":12,"onmobile":false},"copycode":{"enable":true,"show_result":true,"style":"flat"},"back2top":{"enable":true,"sidebar":false,"scrollpercent":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"fancybox":false,"mediumzoom":false,"lazyload":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"algolia":{"hits":{"per_page":10},"labels":{"input_placeholder":"Search for Posts","hits_empty":"We didn't find any results for the search: ${query}","hits_stats":"${hits} results found in ${time} ms"}},"localsearch":{"enable":true,"trigger":"auto","top_n_per_article":1,"unescape":false,"preload":false},"motion":{"enable":true,"async":false,"transition":{"post_block":"fadeIn","post_header":"slideDownIn","post_body":"slideDownIn","coll_header":"slideLeftIn","sidebar":"slideUpIn"}},"path":"search.xml"};
+  </script>
+
+  <meta name="description" content="1. 什么是网表（Netlist）？ 网表（Netlist） 是英文 Net（线网） 和 List（列表） 的组合词，直译为“线网列表”。它是集成电路（IC）和印刷电路板（PCB）设计中最核心的数据文件之一，本质上是一张纯文本的电路连接关系清单。 在设计流程中，网表充当了**“桥梁”**的角色：它把工程师编写的抽象逻辑代码（或手工绘制的原理图），翻译成后续仿真工具、时序分析工具以及后端物理版图工具">
+<meta property="og:type" content="article">
+<meta property="og:title" content="网表（Netlist）">
+<meta property="og:url" content="https://bi-an.github.io/blog/2026/12/21/tech/ic/netlist/index.html">
+<meta property="og:site_name" content="江南人物的博客">
+<meta property="og:description" content="1. 什么是网表（Netlist）？ 网表（Netlist） 是英文 Net（线网） 和 List（列表） 的组合词，直译为“线网列表”。它是集成电路（IC）和印刷电路板（PCB）设计中最核心的数据文件之一，本质上是一张纯文本的电路连接关系清单。 在设计流程中，网表充当了**“桥梁”**的角色：它把工程师编写的抽象逻辑代码（或手工绘制的原理图），翻译成后续仿真工具、时序分析工具以及后端物理版图工具">
+<meta property="og:locale">
+<meta property="article:published_time" content="2026-12-21T00:31:00.000Z">
+<meta property="article:modified_time" content="2026-12-21T08:33:16.129Z">
+<meta property="article:author" content="bi-an">
+<meta property="article:tag" content="ic">
+<meta property="article:tag" content="eda">
+<meta property="article:tag" content="netlist">
+<meta name="twitter:card" content="summary">
+
+<link rel="canonical" href="https://bi-an.github.io/blog/2026/12/21/tech/ic/netlist/">
+
+
+<script id="page-configurations">
+  // https://hexo.io/docs/variables.html
+  CONFIG.page = {
+    sidebar: "",
+    isHome : false,
+    isPost : true,
+    lang   : 'en, zh_CN'
+  };
+</script>
+
+  <title>网表（Netlist） | 江南人物的博客</title>
+  
+
+
+
+
+
+
+  <noscript>
+  <style>
+  .use-motion .brand,
+  .use-motion .menu-item,
+  .sidebar-inner,
+  .use-motion .post-block,
+  .use-motion .pagination,
+  .use-motion .comments,
+  .use-motion .post-header,
+  .use-motion .post-body,
+  .use-motion .collection-header { opacity: initial; }
+
+  .use-motion .site-title,
+  .use-motion .site-subtitle {
+    opacity: initial;
+    top: initial;
+  }
+
+  .use-motion .logo-line-before i { left: initial; }
+  .use-motion .logo-line-after i { right: initial; }
+  </style>
+</noscript>
+
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage">
+  <div class="container use-motion">
+    <div class="headband"></div>
+
+    <header class="header" itemscope itemtype="http://schema.org/WPHeader">
+      <div class="header-inner"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="Toggle navigation bar">
+      <span class="toggle-line toggle-line-first"></span>
+      <span class="toggle-line toggle-line-middle"></span>
+      <span class="toggle-line toggle-line-last"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/blog/" class="brand" rel="start">
+      <span class="logo-line-before"><i></i></span>
+      <h1 class="site-title">江南人物的博客</h1>
+      <span class="logo-line-after"><i></i></span>
+    </a>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+
+<nav class="site-nav">
+  <ul id="menu" class="main-menu menu">
+        <li class="menu-item menu-item-home">
+
+    <a href="/blog/" rel="section"><i class="fa fa-home fa-fw"></i>Home</a>
+
+  </li>
+        <li class="menu-item menu-item-archives">
+
+    <a href="/blog/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>Archives</a>
+
+  </li>
+        <li class="menu-item menu-item-about">
+
+    <a href="/blog/about/" rel="section"><i class="fa fa-user fa-fw"></i>About</a>
+
+  </li>
+        <li class="menu-item menu-item-categories">
+
+    <a href="/blog/categories/" rel="section"><i class="fa fa-th fa-fw"></i>Categories</a>
+
+  </li>
+        <li class="menu-item menu-item-tags">
+
+    <a href="/blog/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>Tags</a>
+
+  </li>
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>Search
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+        <div class="search-header">
+  <span class="search-icon">
+    <i class="fa fa-search"></i>
+  </span>
+  <div class="search-input-container">
+    <input autocomplete="off" autocapitalize="off"
+           placeholder="Searching..." spellcheck="false"
+           type="search" class="search-input">
+  </div>
+  <span class="popup-btn-close">
+    <i class="fa fa-times-circle"></i>
+  </span>
+</div>
+<div id="search-result">
+  <div id="no-result">
+    <i class="fa fa-spinner fa-pulse fa-5x fa-fw"></i>
+  </div>
+</div>
+
+    </div>
+  </div>
+
+</div>
+    </header>
+
+    
+  <div class="back-to-top">
+    <i class="fa fa-arrow-up"></i>
+    <span>0%</span>
+  </div>
+
+
+    <main class="main">
+      <div class="main-inner">
+        <div class="content-wrap">
+          
+
+          <div class="content post posts-expand">
+            
+
+    
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="en, zh_CN">
+    <link itemprop="mainEntityOfPage" href="https://bi-an.github.io/blog/2026/12/21/tech/ic/netlist/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/blog/images/avatar.gif">
+      <meta itemprop="name" content="bi-an">
+      <meta itemprop="description" content="">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="江南人物的博客">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          网表（Netlist）
+        </h1>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">Posted on</span>
+              
+
+              <time title="Created: 2026-12-21 00:31:00 / Modified: 08:33:16" itemprop="dateCreated datePublished" datetime="2026-12-21T00:31:00+00:00">2026-12-21</time>
+            </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">In</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/blog/categories/ic/" itemprop="url" rel="index"><span itemprop="name">ic</span></a>
+                </span>
+            </span>
+
+          
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+        <h2 id="1-什么是网表（Netlist）？">1. 什么是网表（Netlist）？</h2>
+<p><strong>网表（Netlist）</strong> 是英文 <strong>Net（线网）</strong> 和 <strong>List（列表）</strong> 的组合词，直译为“线网列表”。它是集成电路（IC）和印刷电路板（PCB）设计中最核心的数据文件之一，本质上是一张<strong>纯文本的电路连接关系清单</strong>。</p>
+<p>在设计流程中，网表充当了**“桥梁”**的角色：它把工程师编写的抽象逻辑代码（或手工绘制的原理图），翻译成后续仿真工具、时序分析工具以及后端物理版图工具能够直接读取的标准化连接数据。</p>
+<h3 id="核心术语拆解">核心术语拆解</h3>
+<p>要把网表看懂，必须分清以下四个基本概念：</p>
+<ul>
+<li><strong>Net（线网 / <code>wire</code>）</strong>：指电学上直接导通、电位相等的同一组导线。无论一根信号线（如时钟 <code>CLK</code>）分出多少个分支、连接多少个端点，只要物理上连在一起，在网表中都算作同一个 <strong>Net</strong>。</li>
+<li><strong>Cell / Device（标准单元 / 器件）</strong>：挂在“网”上干活的功能模块，例如数字电路中的与门（<code>AND2</code>）、触发器（<code>DFF</code>），或模拟电路中的晶体管（<code>MOS</code>）、电阻（<code>R</code>）、电容（<code>C</code>）。<strong>注意：器件不是 Net。</strong></li>
+<li><strong>Instance（实例）</strong>：电路中每一个具体器件的唯一编号（例如 <code>U1</code>、<code>U2</code>、<code>R1</code>），用于区分同一类型的不同器件。</li>
+<li><strong>Pin / Port（引脚 / 端口）</strong>：器件或模块伸出来的接线端点，用于将 <strong>Net</strong> 连接到 <strong>Instance</strong> 上。</li>
+</ul>
+<hr>
+<h2 id="2-网表在芯片完整设计流程中的流转">2. 网表在芯片完整设计流程中的流转</h2>
+<p>从一行行高级代码到最终送往晶圆厂的物理版图，网表贯穿了数字芯片设计（RTL-to-GDSII）的全生命周期，并在不同阶段演变为不同形态：</p>
+<pre class="mermaid">flowchart TD
+    RTL["<b>1. RTL 设计阶段</b><br/>工程师编写行为级 Verilog/SystemVerilog 代码<br/>(描述功能逻辑，不涉及具体硬件)"]
+    
+    SYN["<b>2. 逻辑综合 (Synthesis)</b><br/>工具：Design Compiler / Genus<br/>结合工艺库 (.lib) 将逻辑翻译为标准单元"]
+    
+    SYN_NET["<b>综合后网表 (Post-Syn Netlist)</b><br/>纯结构级 .v 文件：仅有标准单元例化与 wire 连接"]
+    
+    LEC1["<b>形式验证 (LEC / Formality)</b><br/>数学比对：证明 [综合后网表] == [RTL 源码]"]
+    
+    PNR["<b>3. 布局布线 (Place & Route)</b><br/>工具：Innovus / ICC2<br/>摆放单元位置、插入时钟树(CTS)与缓冲器(Buffer)、连金属线"]
+    
+    PNR_NET["<b>后端物理网表 (Post-P&R / PG Netlist)</b><br/>新增了缓冲器/时钟树单元，并显式连接了电源地 (VDD/VSS)"]
+    
+    GDS["<b>4. 物理版图 (GDSII)</b><br/>芯片最终的几何图形与金属走线数据"]
+    
+    EXT_NET["<b>版图提取网表 (Extracted SPICE/CDL Netlist)</b><br/>工具：Calibre / StarRC 从版图几何图形反向还原的晶体管网表"]
+    
+    LVS["<b>5. 版图与原理图一致性检查 (LVS)</b><br/>终极核对：比对 [后端物理网表] == [版图提取网表]<br/>确保画出来的物理版图与逻辑连接 100% 一致"]
+
+    RTL --> SYN
+    SYN --> SYN_NET
+    RTL -.->|作为黄金标准| LEC1
+    SYN_NET -.->|逻辑等价性检查| LEC1
+    SYN_NET --> PNR
+    PNR --> PNR_NET
+    PNR --> GDS
+    GDS --> EXT_NET
+    PNR_NET -.->|作为黄金标准| LVS
+    EXT_NET -.->|物理连接一致性比对| LVS
+
+    style SYN_NET fill:#e1f5fe,stroke:#0288d1,stroke-width:2px
+    style PNR_NET fill:#e1f5fe,stroke:#0288d1,stroke-width:2px
+    style EXT_NET fill:#e1f5fe,stroke:#0288d1,stroke-width:2px</pre>
+<h3 id="各阶段网表的核心演变">各阶段网表的核心演变</h3>
+<ol>
+<li><strong>综合后网表（Post-Synthesis Netlist）</strong>：首次生成的门级网表。此时电路只有逻辑门和连线，还没有物理位置概念，通常不包含电源/地（VDD/VSS）引脚连接。</li>
+<li><strong>后端网表（Post-P&amp;R Netlist）</strong>：经过布局布线后，后端工具为了修补时序（Setup/Hold）和驱动能力，会在网表里<strong>插入大量缓冲器（Buffer/Inverter）</strong>，并构建时钟树（CTS）。流片前还会输出包含电源和地连接的 <strong>PG Netlist（Power/Ground Netlist）</strong>。</li>
+<li><strong>版图提取网表（Extracted Netlist）</strong>：当芯片的物理版图（GDSII）画好后，验证工具（如 Calibre）会扫描版图上的多晶硅和金属层，反向“翻译”出一份晶体管级的 SPICE/CDL 网表，用来做 <strong>LVS（Layout Versus Schematic）</strong> 比对，确保施工图纸（版图）没有连错线或漏掉器件。</li>
+</ol>
+<hr>
+<h2 id="3-网表长什么样？（代码示例）">3. 网表长什么样？（代码示例）</h2>
+<p>虽然概念上是一张“连接清单”，但在实际工程中，网表会根据领域不同采用不同的语言格式。</p>
+<h3 id="3-1-数字门级网表（Gate-level-Verilog-Netlist）">3.1 数字门级网表（Gate-level Verilog Netlist）</h3>
+<p>数字芯片设计通常直接使用 <code>.v</code>（或 <code>.vg</code>）作为网表后缀。它属于 Verilog 语言的极简子集（结构级描述），<strong>不包含任何 <code>always</code>、<code>if-else</code> 或运算符</strong>，通篇只有线网声明和器件例化。</p>
+<p><strong>【综合前的 RTL 源码 (<code>mux2to1.v</code>)】</strong></p>
+<figure class="highlight verilog"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">module</span> mux2to1 (</span><br><span class="line">    <span class="keyword">input</span>  <span class="keyword">wire</span> a, b, sel,</span><br><span class="line">    <span class="keyword">output</span> <span class="keyword">wire</span> y</span><br><span class="line">);</span><br><span class="line">    <span class="comment">// 行为级逻辑描述</span></span><br><span class="line">    <span class="keyword">assign</span> y = sel ? b : a;</span><br><span class="line"><span class="keyword">endmodule</span></span><br></pre></td></tr></table></figure>
+<p><strong>【综合后的门级网表 (<code>mux2to1_netlist.v</code>)】</strong></p>
+<figure class="highlight verilog"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">module</span> mux2to1 ( a, b, sel, y );</span><br><span class="line">  <span class="keyword">input</span> a, b, sel;</span><br><span class="line">  <span class="keyword">output</span> y;</span><br><span class="line">  </span><br><span class="line">  <span class="comment">// 1. 线网声明（纯粹的 Net）</span></span><br><span class="line">  <span class="keyword">wire</span> n1, n2, n3;</span><br><span class="line"></span><br><span class="line">  <span class="comment">// 2. 器件例化（挂在 Net 上的具体工艺库单元）</span></span><br><span class="line">  INV_X1  U1 ( <span class="variable">.A</span>(sel), <span class="variable">.ZN</span>(n1) );              <span class="comment">// 反相器 U1</span></span><br><span class="line">  AND2_X1 U2 ( <span class="variable">.A1</span>(a),  <span class="variable">.A2</span>(n1),  <span class="variable">.ZN</span>(n2) );    <span class="comment">// 与门 U2</span></span><br><span class="line">  AND2_X1 U3 ( <span class="variable">.A1</span>(b),  <span class="variable">.A2</span>(sel), <span class="variable">.ZN</span>(n3) );    <span class="comment">// 与门 U3</span></span><br><span class="line">  OR2_X1  U4 ( <span class="variable">.A1</span>(n2), <span class="variable">.A2</span>(n3),  <span class="variable">.ZN</span>(y) );     <span class="comment">// 或门 U4</span></span><br><span class="line"><span class="keyword">endmodule</span></span><br></pre></td></tr></table></figure>
+<h3 id="3-2-模拟晶体管级网表（SPICE-Netlist）">3.2 模拟晶体管级网表（SPICE Netlist）</h3>
+<p>模拟IC设计（以及数字后端做 LVS 时）通常使用 <code>.sp</code>、<code>.spi</code> 或 <code>.cdl</code> 后缀，直接按行列出晶体管和无源器件的连接关系：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">* 器件实例名   漏极Net   栅极Net   源极Net   衬底Net   器件模型及尺寸</span><br><span class="line">M1            OUT       IN        VDD       VDD       PMOS W=2u L=0.18u</span><br><span class="line">M2            OUT       IN        GND       GND       NMOS W=1u L=0.18u</span><br><span class="line">C1            OUT       GND       10fF</span><br></pre></td></tr></table></figure>
+<hr>
+<h2 id="4-网表的核心本质">4. 网表的核心本质</h2>
+<ol>
+<li><strong>只描述“连接”，不描述“内部功能”</strong><br>
+网表只记录“用到了哪些积木（Instance）”以及“积木之间怎么插接（Net）”。至于 <code>AND2_X1</code> 内部由几个晶体管组成、延迟是多少纳秒，全部剥离存放在晶圆厂提供的**工艺库（Standard Cell Library / PDK）**中。</li>
+<li><strong>逻辑关系隐含在拓扑结构中</strong><br>
+网表虽然没有逻辑判断语句，但只要结合工艺库中每个单元的真值表，顺着连线推演，其布尔逻辑与综合前的 RTL 代码完全等价。</li>
+<li><strong>不包含物理延迟参数（通常分离存储）</strong><br>
+导线长度、寄生电容/电阻、信号传输延迟等物理信息，通常存放在 <code>.spef</code>（寄生参数文件）或 <code>.sdf</code>（标准延迟文件）中，在静态时序分析（STA）和后仿真时与网表配合加载。</li>
+</ol>
+<hr>
+<h2 id="5-工程实战：如何检索百万行级网表？">5. 工程实战：如何检索百万行级网表？</h2>
+<p>现代大型 SoC 芯片的网表动辄数百万甚至上千万行（常以 <code>.v.gz</code> 压缩存储），工程师通常分三个层级进行检索与分析：</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">工具类别</th>
+<th style="text-align:left">代表工具 / 命令</th>
+<th style="text-align:left">适用场景与优势</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>图形化调试工具</strong></td>
+<td style="text-align:left"><strong>Verdi</strong>、SimVision、Visualizer</td>
+<td style="text-align:left"><strong>排查逻辑 Bug</strong>：在后台将纯文本网表实时还原为可交互的原理图（Schematic），支持一键追踪信号前后级（Trace）并叠加波形数值。</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>EDA 内置 Tcl 命令</strong></td>
+<td style="text-align:left"><code>get_nets</code>、<code>get_pins</code>、<code>all_fanin</code>、<code>all_fanout</code>、<code>report_net</code></td>
+<td style="text-align:left"><strong>时序与物理分析</strong>：在 DC、PrimeTime、Innovus 中毫秒级查询某根线的扇出数量、驱动源及完整路径。</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>轻量级命令行/脚本</strong></td>
+<td style="text-align:left"><code>zgrep</code>、<code>ripgrep</code>、<code>awk</code>、Python (<code>PyVerilog</code>)</td>
+<td style="text-align:left"><strong>快速定位与批量统计</strong>：无需启动大型 EDA 软件，直接在终端跨压缩包搜索行号，或用脚本将网表解析为图（Graph）做定制化规则检查。</td>
+</tr>
+</tbody>
+</table>
+
+    </div>
+
+    
+    
+    
+
+      <footer class="post-footer">
+          <div class="post-tags">
+              <a href="/blog/tags/ic/" rel="tag"># ic</a>
+              <a href="/blog/tags/eda/" rel="tag"># eda</a>
+              <a href="/blog/tags/netlist/" rel="tag"># netlist</a>
+          </div>
+
+        
+
+
+        
+    <div class="post-nav">
+      <div class="post-nav-item">
+    <a href="/blog/2026/12/18/site/clangd-usage/" rel="prev" title="Linux 环境下 clangd 配置文件完全指南">
+      <i class="fa fa-chevron-left"></i> Linux 环境下 clangd 配置文件完全指南
+    </a></div>
+      <div class="post-nav-item"></div>
+    </div>
+      </footer>
+    
+  </article>
+  
+  
+  
+
+
+
+          </div>
+          
+
+<script>
+  window.addEventListener('tabs:register', () => {
+    let { activeClass } = CONFIG.comments;
+    if (CONFIG.comments.storage) {
+      activeClass = localStorage.getItem('comments_active') || activeClass;
+    }
+    if (activeClass) {
+      let activeTab = document.querySelector(`a[href="#comment-${activeClass}"]`);
+      if (activeTab) {
+        activeTab.click();
+      }
+    }
+  });
+  if (CONFIG.comments.storage) {
+    window.addEventListener('tabs:click', event => {
+      if (!event.target.matches('.tabs-comment .tab-content .tab-pane')) return;
+      let commentClass = event.target.classList[1];
+      localStorage.setItem('comments_active', commentClass);
+    });
+  }
+</script>
+
+        </div>
+          
+  
+  <div class="toggle sidebar-toggle">
+    <span class="toggle-line toggle-line-first"></span>
+    <span class="toggle-line toggle-line-middle"></span>
+    <span class="toggle-line toggle-line-last"></span>
+  </div>
+
+  <aside class="sidebar">
+    <div class="sidebar-inner">
+
+      <ul class="sidebar-nav motion-element">
+        <li class="sidebar-nav-toc">
+          Table of Contents
+        </li>
+        <li class="sidebar-nav-overview">
+          Overview
+        </li>
+      </ul>
+
+      <!--noindex-->
+      <div class="post-toc-wrap sidebar-panel">
+          <div class="post-toc motion-element"><ol class="nav"><li class="nav-item nav-level-2"><a class="nav-link" href="#1-%E4%BB%80%E4%B9%88%E6%98%AF%E7%BD%91%E8%A1%A8%EF%BC%88Netlist%EF%BC%89%EF%BC%9F"><span class="nav-text">1. 什么是网表（Netlist）？</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%A0%B8%E5%BF%83%E6%9C%AF%E8%AF%AD%E6%8B%86%E8%A7%A3"><span class="nav-text">核心术语拆解</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#2-%E7%BD%91%E8%A1%A8%E5%9C%A8%E8%8A%AF%E7%89%87%E5%AE%8C%E6%95%B4%E8%AE%BE%E8%AE%A1%E6%B5%81%E7%A8%8B%E4%B8%AD%E7%9A%84%E6%B5%81%E8%BD%AC"><span class="nav-text">2. 网表在芯片完整设计流程中的流转</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%90%84%E9%98%B6%E6%AE%B5%E7%BD%91%E8%A1%A8%E7%9A%84%E6%A0%B8%E5%BF%83%E6%BC%94%E5%8F%98"><span class="nav-text">各阶段网表的核心演变</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#3-%E7%BD%91%E8%A1%A8%E9%95%BF%E4%BB%80%E4%B9%88%E6%A0%B7%EF%BC%9F%EF%BC%88%E4%BB%A3%E7%A0%81%E7%A4%BA%E4%BE%8B%EF%BC%89"><span class="nav-text">3. 网表长什么样？（代码示例）</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#3-1-%E6%95%B0%E5%AD%97%E9%97%A8%E7%BA%A7%E7%BD%91%E8%A1%A8%EF%BC%88Gate-level-Verilog-Netlist%EF%BC%89"><span class="nav-text">3.1 数字门级网表（Gate-level Verilog Netlist）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-2-%E6%A8%A1%E6%8B%9F%E6%99%B6%E4%BD%93%E7%AE%A1%E7%BA%A7%E7%BD%91%E8%A1%A8%EF%BC%88SPICE-Netlist%EF%BC%89"><span class="nav-text">3.2 模拟晶体管级网表（SPICE Netlist）</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#4-%E7%BD%91%E8%A1%A8%E7%9A%84%E6%A0%B8%E5%BF%83%E6%9C%AC%E8%B4%A8"><span class="nav-text">4. 网表的核心本质</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#5-%E5%B7%A5%E7%A8%8B%E5%AE%9E%E6%88%98%EF%BC%9A%E5%A6%82%E4%BD%95%E6%A3%80%E7%B4%A2%E7%99%BE%E4%B8%87%E8%A1%8C%E7%BA%A7%E7%BD%91%E8%A1%A8%EF%BC%9F"><span class="nav-text">5. 工程实战：如何检索百万行级网表？</span></a></li></ol></div>
+      </div>
+      <!--/noindex-->
+
+      <div class="site-overview-wrap sidebar-panel">
+        <div class="site-author motion-element" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="bi-an"
+      src="/blog/images/avatar.gif">
+  <p class="site-author-name" itemprop="name">bi-an</p>
+  <div class="site-description" itemprop="description"></div>
+</div>
+<div class="site-state-wrap motion-element">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+          <a href="/blog/archives/">
+        
+          <span class="site-state-item-count">150</span>
+          <span class="site-state-item-name">posts</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+            <a href="/blog/categories/">
+          
+        <span class="site-state-item-count">17</span>
+        <span class="site-state-item-name">categories</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+            <a href="/blog/tags/">
+          
+        <span class="site-state-item-count">45</span>
+        <span class="site-state-item-name">tags</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author motion-element">
+      <span class="links-of-author-item">
+        <a href="https://github.com/bi-an" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;bi-an" rel="noopener" target="_blank"><i class="fab fa-github fa-fw"></i>GitHub</a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="mailto:ah_zzg@126.com" title="E-Mail → mailto:ah_zzg@126.com" rel="noopener" target="_blank"><i class="fa fa-envelope fa-fw"></i>E-Mail</a>
+      </span>
+  </div>
+
+
+  <div class="links-of-blogroll motion-element">
+    <div class="links-of-blogroll-title"><i class="fa fa-link fa-fw"></i>
+      Links
+    </div>
+    <ul class="links-of-blogroll-list">
+        <li class="links-of-blogroll-item">
+          <a href="https://cuda-doc.readthedocs.io/" title="https:&#x2F;&#x2F;cuda-doc.readthedocs.io" rel="noopener" target="_blank">CUDA中文手册</a>
+        </li>
+        <li class="links-of-blogroll-item">
+          <a href="https://infiniband-doc.readthedocs.io/" title="https:&#x2F;&#x2F;infiniband-doc.readthedocs.io&#x2F;" rel="noopener" target="_blank">InfiniBand中文手册</a>
+        </li>
+    </ul>
+  </div>
+
+      </div>
+
+    </div>
+  </aside>
+  <div id="sidebar-dimmer"></div>
+
+
+      </div>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-inner">
+        
+
+        
+
+<div class="copyright">
+  
+  &copy; 
+  <span itemprop="copyrightYear">2026</span>
+  <span class="with-love">
+    <i class="fa fa-heart"></i>
+  </span>
+  <span class="author" itemprop="copyrightHolder">bi-an</span>
+</div>
+  <div class="powered-by">Powered by <a href="https://hexo.io/" class="theme-link" rel="noopener" target="_blank">Hexo</a> & <a href="https://muse.theme-next.org/" class="theme-link" rel="noopener" target="_blank">NexT.Muse</a>
+  </div>
+
+        
+
+
+
+
+
+
+
+
+      </div>
+    </footer>
+  </div>
+
+  
+  <script src="/blog/lib/anime.min.js"></script>
+  <script src="/blog/lib/velocity/velocity.min.js"></script>
+  <script src="/blog/lib/velocity/velocity.ui.min.js"></script>
+
+<script src="/blog/js/utils.js"></script>
+
+<script src="/blog/js/motion.js"></script>
+
+
+<script src="/blog/js/schemes/muse.js"></script>
+
+
+<script src="/blog/js/next-boot.js"></script>
+
+
+
+
+  
+
+
+
+
+  
+<script src="/blog/js/local-search.js"></script>
+
+
+
+
+
+
+
+
+
+
+
+<script>
+if (document.querySelectorAll('pre.mermaid').length) {
+  NexT.utils.getScript('//cdn.jsdelivr.net/npm/mermaid@8/dist/mermaid.min.js', () => {
+    mermaid.initialize({
+      theme    : 'forest',
+      logLevel : 3,
+      flowchart: { curve     : 'linear' },
+      gantt    : { axisFormat: '%m/%d/%Y' },
+      sequence : { actorMargin: 50 }
+    });
+  }, window.mermaid);
+}
+</script>
+
+
+  
+
+  
+
+  
+
+<script src="https://cdn.jsdelivr.net/npm/viz.js@1.8.2/viz.js"></script>
+<script>
+(function() {
+  function renderGraphviz() {
+    if (typeof Viz !== 'function') return;
+    document.querySelectorAll('div.graphviz').forEach(function(el) {
+      if (el.getAttribute('data-rendered') === '1') return;
+      var src = el.textContent.replace(/\u2013/g, '--').trim();
+      if (!src) return;
+      try {
+        var svg = Viz(src, 'svg');
+        var wrap = document.createElement('div');
+        wrap.className = 'graphviz-svg';
+        wrap.style.textAlign = 'center';
+        wrap.style.overflowX = 'auto';
+        wrap.innerHTML = svg;
+        el.setAttribute('data-rendered', '1');
+        el.style.display = 'none';
+        el.parentNode.insertBefore(wrap, el.nextSibling);
+      } catch (err) {
+        el.outerHTML = '<pre class="graphviz-error">' + String(err) + '</pre>';
+      }
+    });
+  }
+  renderGraphviz();
+  document.addEventListener('pjax:success', renderGraphviz);
+})();
+</script>
+
+</body>
+</html>
