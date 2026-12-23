@@ -6,12 +6,13 @@ tags:
  - process
  - deamon
 ---
+
 ## 守护进程的特征
 
 让我们看看常见的守护进程
 
 ```bash
-ps axj
+ps -axj
 ```
 
 其中，
