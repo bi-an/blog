@@ -4,6 +4,33 @@
   
     
     <entry>
+      <title>守护进程</title>
+      <link href="/blog/2026/12/23/tech/process/deamon-processes/"/>
+      <url>/blog/2026/12/23/tech/process/deamon-processes/</url>
+      
+        <content type="html"><![CDATA[<h2 id="守护进程的特征">守护进程的特征</h2><p>让我们看看常见的守护进程</p><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">ps axj</span><br></pre></td></tr></table></figure><p>其中，</p><ul><li><code>-a</code>：显示由其他用户所拥有的进程的状态；</li><li><code>-x</code>：显示没有控制终端的进程状态；</li><li><code>-j</code>：显示与作业有关的信息。</li></ul><p>输出类似于</p><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br></pre></td><td class="code"><pre><span class="line">UID      PID    PPID   PGID   SID    TTY  CMD</span><br><span class="line">root     1      0      1      1      ?    /sbin/init</span><br><span class="line">root     2      0      0      0      ?    [kthreadd]</span><br><span class="line">root     3      2      0      0      ?    [ksoftirqd/0]</span><br><span class="line">root     6      2      0      0      ?    [migration/0]</span><br><span class="line">root     7      2      0      0      ?    [watchdog/0]</span><br><span class="line">root     21     2      0      0      ?    [cpuset]</span><br><span class="line">root     22     2      0      0      ?    [khelper]</span><br><span class="line">root     26     2      0      0      ?    [sync_supers]</span><br><span class="line">root     27     2      0      0      ?    [bdi-default]</span><br><span class="line">root     29     2      0      0      ?    [kblockd]</span><br><span class="line">root     35     2      0      0      ?    [kswapd0]</span><br><span class="line">root     49     2      0      0      ?    [scsi_eh_0]</span><br><span class="line">root     256    2      0      0      ?    [jbd2/sda5-8]</span><br><span class="line">root     257    2      0      0      ?    [ext4-dio-unwrit]</span><br><span class="line">syslog   847    1      843    843    ?    rsyslogd -c5</span><br><span class="line">root     906    1      906    906    ?    /usr/sbin/cupsd -F</span><br><span class="line">root     1037   1      1037   1037   ?    /usr/sbin/inetd</span><br><span class="line">root     1067   1      1067   1067   ?    cron</span><br><span class="line">daemon   1068   1      1068   1068   ?    atd</span><br><span class="line">root     8196   1      8196   8196   ?    /usr/sbin/sshd -D</span><br><span class="line">root     13047  2      0      0      ?    [kworker/1:0]</span><br><span class="line">root     14596  2      0      0      ?    [flush-8:0]</span><br><span class="line">root     26464  1      26464  26464  ?    rpcbind -w</span><br><span class="line">statd    28490  1      28490  28490  ?    rpc.statd -L</span><br><span class="line">root     28553  2      0      0      ?    [rpciod]</span><br><span class="line">root     28554  2      0      0      ?    [nfsiod]</span><br><span class="line">root     28561  1      28561  28561  ?    rpc.idmapd</span><br><span class="line">root     28761  2      0      0      ?    [lockd]</span><br><span class="line">root     28764  2      0      0      ?    [nfsd]</span><br><span class="line">root     28775  1      28775  28775  ?    /usr/sbin/rpc.mountd --manage-gids</span><br></pre></td></tr></table></figure><ul><li><strong>内核进程</strong>：父进程 ID 一般为 0 ，在 <code>ps</code> 的显示中，命令名以方括号表示。作为系统引导装入过程的一部分而启动。通常存在于系统的整个生命周期中。以超级用户特权运行，无控制终端，无命令行。<blockquote><p>在现代 Linux 内核中，这些内核进程通常被称为<strong>内核线程</strong>（Kernel Thread）。它们由内核创建和管理，拥有自己的 task_struct 和内核栈，但没有独立的普通用户地址空间，只执行内核代码。每个内核线程本身是一个独立的执行流。</p></blockquote></li><li><code>init</code>：特殊的用户进程。父进程 ID 为 0 。系统引导装入时启动。</li><li><code>kthreadd</code>：内核进程，用于创建其他内核进程。故表现为其他内核进程的父进程。</li><li>对于需要在进程上下文中执行工作但却不被用户进程上下文调用的每一个内核组件（即内核代码），通常有它自己的内核守护进程（即上面所述的内核进程）。<blockquote><p>内核组件可以被三种方式调用：用户进程、内核进程、硬件中断。</p></blockquote></li></ul><p><strong>总结</strong></p><ul><li>大多数守护进程都以超级用户（root）特权运行。</li><li>所有的守护进程都没有控制终端。其终端名在 <code>ps</code> 输出为问号。</li><li>用户层守护进程都是进程组的组长进程、会话的首进程，而且是这些进程组和会话的唯一进程（<code>rsyslogd</code> 是一个例外）。</li><li>用户层守护进程的父进程是 <code>init</code> 进程。</li></ul>]]></content>
+      
+      
+      <categories>
+          
+          <category> process </category>
+          
+      </categories>
+      
+      
+        <tags>
+            
+            <tag> process </tag>
+            
+            <tag> deamon </tag>
+            
+        </tags>
+      
+    </entry>
+    
+    
+    
+    <entry>
       <title>网表（Netlist）</title>
       <link href="/blog/2026/12/21/tech/ic/netlist/"/>
       <url>/blog/2026/12/21/tech/ic/netlist/</url>
@@ -1895,9 +1922,9 @@
       
         <tags>
             
-            <tag> book </tag>
-            
             <tag> cpp </tag>
+            
+            <tag> book </tag>
             
         </tags>
       
