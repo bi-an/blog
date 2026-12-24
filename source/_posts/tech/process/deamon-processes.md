@@ -6,68 +6,89 @@ tags:
  - process
  - deamon
 ---
-
+  
 ## 守护进程的特征
-
+  
 让我们看看常见的守护进程
-
+  
 ```bash
 ps -axj
 ```
-
+  
 其中，
 - `-a`：显示由其他用户所拥有的进程的状态；
 - `-x`：显示没有控制终端的进程状态；
 - `-j`：显示与作业有关的信息。
-
+  
 输出类似于
-
-
+  
+  
 ```
-UID      PID    PPID   PGID   SID    TTY  CMD
-root     1      0      1      1      ?    /sbin/init
-root     2      0      0      0      ?    [kthreadd]
-root     3      2      0      0      ?    [ksoftirqd/0]
-root     6      2      0      0      ?    [migration/0]
-root     7      2      0      0      ?    [watchdog/0]
-root     21     2      0      0      ?    [cpuset]
-root     22     2      0      0      ?    [khelper]
-root     26     2      0      0      ?    [sync_supers]
-root     27     2      0      0      ?    [bdi-default]
-root     29     2      0      0      ?    [kblockd]
-root     35     2      0      0      ?    [kswapd0]
-root     49     2      0      0      ?    [scsi_eh_0]
-root     256    2      0      0      ?    [jbd2/sda5-8]
-root     257    2      0      0      ?    [ext4-dio-unwrit]
-syslog   847    1      843    843    ?    rsyslogd -c5
-root     906    1      906    906    ?    /usr/sbin/cupsd -F
-root     1037   1      1037   1037   ?    /usr/sbin/inetd
-root     1067   1      1067   1067   ?    cron
-daemon   1068   1      1068   1068   ?    atd
-root     8196   1      8196   8196   ?    /usr/sbin/sshd -D
-root     13047  2      0      0      ?    [kworker/1:0]
-root     14596  2      0      0      ?    [flush-8:0]
-root     26464  1      26464  26464  ?    rpcbind -w
-statd    28490  1      28490  28490  ?    rpc.statd -L
-root     28553  2      0      0      ?    [rpciod]
-root     28554  2      0      0      ?    [nfsiod]
-root     28561  1      28561  28561  ?    rpc.idmapd
-root     28761  2      0      0      ?    [lockd]
-root     28764  2      0      0      ?    [nfsd]
-root     28775  1      28775  28775  ?    /usr/sbin/rpc.mountd --manage-gids
+UID      PID    PPID   PGID   SID    TTY  CMD
+root     1      0      1      1      ?    /sbin/init
+root     2      0      0      0      ?    [kthreadd]
+root     3      2      0      0      ?    [ksoftirqd/0]
+root     6      2      0      0      ?    [migration/0]
+root     7      2      0      0      ?    [watchdog/0]
+root     21     2      0      0      ?    [cpuset]
+root     22     2      0      0      ?    [khelper]
+root     26     2      0      0      ?    [sync_supers]
+root     27     2      0      0      ?    [bdi-default]
+root     29     2      0      0      ?    [kblockd]
+root     35     2      0      0      ?    [kswapd0]
+root     49     2      0      0      ?    [scsi_eh_0]
+root     256    2      0      0      ?    [jbd2/sda5-8]
+root     257    2      0      0      ?    [ext4-dio-unwrit]
+syslog   847    1      843    843    ?    rsyslogd -c5
+root     906    1      906    906    ?    /usr/sbin/cupsd -F
+root     1037   1      1037   1037   ?    /usr/sbin/inetd
+root     1067   1      1067   1067   ?    cron
+daemon   1068   1      1068   1068   ?    atd
+root     8196   1      8196   8196   ?    /usr/sbin/sshd -D
+root     13047  2      0      0      ?    [kworker/1:0]
+root     14596  2      0      0      ?    [flush-8:0]
+root     26464  1      26464  26464  ?    rpcbind -w
+statd    28490  1      28490  28490  ?    rpc.statd -L
+root     28553  2      0      0      ?    [rpciod]
+root     28554  2      0      0      ?    [nfsiod]
+root     28561  1      28561  28561  ?    rpc.idmapd
+root     28761  2      0      0      ?    [lockd]
+root     28764  2      0      0      ?    [nfsd]
+root     28775  1      28775  28775  ?    /usr/sbin/rpc.mountd --manage-gids
 ```
-
+  
 - **内核进程**：父进程 ID 一般为 0 ，在 `ps` 的显示中，命令名以方括号表示。作为系统引导装入过程的一部分而启动。通常存在于系统的整个生命周期中。以超级用户特权运行，无控制终端，无命令行。
-  > 在现代 Linux 内核中，这些内核进程通常被称为**内核线程**（Kernel Thread）。它们由内核创建和管理，拥有自己的 task_struct 和内核栈，但没有独立的普通用户地址空间，只执行内核代码。每个内核线程本身是一个独立的执行流。
+  > 在现代 Linux 内核中，这些内核进程通常被称为**内核线程**（Kernel Thread）。它们由内核创建和管理，拥有自己的 task_struct 和内核栈，但没有独立的普通用户地址空间，只执行内核代码。每个内核线程本身是一个独立的执行流。
 - `init`：特殊的用户进程。父进程 ID 为 0 。系统引导装入时启动。
 - `kthreadd`：内核进程，用于创建其他内核进程。故表现为其他内核进程的父进程。
 - 对于需要在进程上下文中执行工作但却不被用户进程上下文调用的每一个内核组件（即内核代码），通常有它自己的内核守护进程（即上面所述的内核进程）。
-  > 内核组件可以被三种方式调用：用户进程、内核进程、硬件中断。
-
+  > 内核组件可以被三种方式调用：用户进程、内核进程、硬件中断。
+  
 **总结**
-
+  
 - 大多数守护进程都以超级用户（root）特权运行。
 - 所有的守护进程都没有控制终端。其终端名在 `ps` 输出为问号。
 - 用户层守护进程都是进程组的组长进程、会话的首进程，而且是这些进程组和会话的唯一进程（`rsyslogd` 是一个例外）。
 - 用户层守护进程的父进程是 `init` 进程。
-
+  
+  
+## 编程规则
+  
+在编写守护进程程序时需遵循一些基本规则，以防止产生不必要的交互作用。
+1. 调用 `umask` 将文件模式创建屏蔽字设置为一个已知值（通常是 0 ，不屏蔽）。因为继承来的权限可能不符合预期。如果守护进程调用的库函数创建了文件，那么守护进程可能会提前将文件模式创建屏蔽字设置为限制性更强的值（如 007 ），因为该库函数可能没有显式参数来设置权限。
+2. 调用 `fork` ，然后使父进程 `exit`。这么做实现了：(1) 如果该守护进程是作为一条简单的 shell 命令启动的，那么父进程终止会让 shell 认为这条命令已经执行完毕。 (2) 虽然子进程继承了父进程的进程组 ID ，但获得了一个新的进程 ID ，这就保证了子进程不是进程组的组长进程。这是下面要进行的 `setsid` 调用的先决条件。
+  > `setsid` 要求调用者不得是进程组的组长，这是因为进程组组长不能直接从当前 Session 脱离并创建一个新的 Session ，否则会破坏进程组与 Session 之间的归属关系。
+  > `setsid` 调用时，内核会尝试
+  > 1. 创建一个新的 Session 。
+  > 2. 将调用进程变成新 Session 的 Session Leader 。
+  > 3. 创建一个新的进程组。
+  > 4. 将调用进程变成新进程组的 Process Group Leader 。
+  > 因此调用成功后，`PID = PGID = SID`。
+3. 调用 `setsid` 创建一个新会话。然后 TODO ，使调用进程： (a) 成为新会话的首进程， (b) 成为一个新进程组的组长进程， (b) 没有控制终端。
+  > 在基于 System V 的系统中，有些人建议在此时再次 `fork` ，终止父进程，继续使用子进程中的守护进程。
+  > 这就保证了该守护进程不是会话首进程，于是按照 System V 规则（TODO）可以防止它取得控制终端。
+  > 为了避免取得控制终端的另一种方法是，无论何时打开一个终端设备，都一定要指定 `O_NOCTTY` 。
+4. 将当前工作目录改为根目录。从父进程处继承来的当前目录可能在一个挂在的文件系统中。因为守护进程通常在系统再引导之前是一直存在的，所以如果守护进程的当前工作目录再一个挂在文件系统中，那么该文件系统就不能被卸载。
+  或者，某些守护进程还可能会把当前的工作目录更改到某个指定位置，并在此位置进行它们的全部工作。
+5. 关闭不再需要的（继承来的）文件描述符。可以调用 `open_max` 函数或 `getrlimit` 函数来判定最高文件描述符，并关闭直到该值的所有描述符。
+6. 某些守护进程打开 `/dev/null` 使其具有文件描述符 0 、 1 和 2 ，这样，任何一个试图读标准输入、写标准输出或标准错误的库例程都不会产生任何效果。因为守护进程并不与终端设备相关联，所以其输出无处显示，也无处从交互式用户那里接收输入。即使守护进程是从交互式会话启动的，但是守护进程是在后台运行的，所以登录会话的终止并不影响守护进程。
