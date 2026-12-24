@@ -188,6 +188,182 @@
   
   
   <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="en, zh_CN">
+    <link itemprop="mainEntityOfPage" href="https://bi-an.github.io/blog/2025/09/02/tech/concurrent/memory-model-explained/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/blog/images/avatar.gif">
+      <meta itemprop="name" content="bi-an">
+      <meta itemprop="description" content="">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="江南人物的博客">
+    </span>
+      <header class="post-header">
+        <h2 class="post-title" itemprop="name headline">
+          
+            <a href="/blog/2025/09/02/tech/concurrent/memory-model-explained/" class="post-title-link" itemprop="url">人人都看得懂的内存模型</a>
+        </h2>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">Posted on</span>
+
+              <time title="Created: 2025-09-02 11:10:13" itemprop="dateCreated datePublished" datetime="2025-09-02T11:10:13+00:00">2025-09-02</time>
+            </span>
+              <span class="post-meta-item">
+                <span class="post-meta-item-icon">
+                  <i class="far fa-calendar-check"></i>
+                </span>
+                <span class="post-meta-item-text">Edited on</span>
+                <time title="Modified: 2026-12-24 02:51:07" itemprop="dateModified" datetime="2026-12-24T02:51:07+00:00">2026-12-24</time>
+              </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">In</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/blog/categories/concurrent/" itemprop="url" rel="index"><span itemprop="name">concurrent</span></a>
+                </span>
+            </span>
+
+          
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+          <h2 id="术语">术语</h2>
+<p>内存模型（Memory Model）是定义<strong>数据一致性</strong>与<strong>执行顺序</strong>规则的一组规范。</p>
+<p>关键概念：</p>
+<ol>
+<li>原子性：操作不可打断；如果同时修改，硬件会串行排队。</li>
+<li>可见性：对其他核心（即<strong>其他线程</strong>）可见，也就是 load 指令可以读到最新值。</li>
+<li>顺序性：禁止<strong>本线程</strong>内的指令重排序。所以可以用作同步点。</li>
+</ol>
+<p>所有原子变量都满足原子性。但是其他两者不一定满足，由内存序定义。</p>
+<p>比如原子自增 fetch_add(relaxed) 是线程安全的，但是无法使用 load 指令读到最新的结果。</p>
+<h2 id="缓存一致性协议-MESI">缓存一致性协议 (MESI)</h2>
+<table>
+<thead>
+<tr>
+<th style="text-align:center">状态</th>
+<th style="text-align:center">含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:center">M (Modified)</td>
+<td style="text-align:center">缓存行已被修改，只有当前 CPU 拥有，主内存未更新</td>
+</tr>
+<tr>
+<td style="text-align:center">E (Exclusive)</td>
+<td style="text-align:center">缓存行未被修改，只有当前 CPU 拥有，与主内存一致</td>
+</tr>
+<tr>
+<td style="text-align:center">S (Shared)</td>
+<td style="text-align:center">缓存行未被修改，多个 CPU 拥有，与主内存一致</td>
+</tr>
+<tr>
+<td style="text-align:center">I (Invalid)</td>
+<td style="text-align:center">缓存行无效，必须重新从主内存加载</td>
+</tr>
+</tbody>
+</table>
+<h2 id="relaxed-内存序">relaxed 内存序</h2>
+<p>术语：</p>
+<ol>
+<li>保证原子性：整个操作不可被打断；不一定立即回写主内存，可能暂时把结果放在 Store Buffer 中。</li>
+<li>不保证顺序：编译器和CPU可能对指令重排序。</li>
+<li>不保证可见性：其他核心不一定立即可见。</li>
+</ol>
+<p>说人话：</p>
+<ol>
+<li>原子性：原子操作是串行的（由硬件排队）</li>
+<li>不保证可见性：
+<ul>
+<li>load 操作是并行的，并且不保证看到最新值。</li>
+<li>“可见性”是针对程序员的，因为对于 relaxed ，没有任何指令可以保证 load 拿到最新值。它可能直接从自己的缓存行中把旧值返回给你。</li>
+<li>硬件本身是知道最新值的，它会根据 MESI 来保证自己当时拿到的是最新值（但是无法通过指令告知你）。</li>
+</ul>
+</li>
+<li>不保证顺序：不是同步点，无法保证前后指令与程序员的编写顺序一致。</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th style="text-align:center">层级</th>
+<th style="text-align:center">机制</th>
+<th style="text-align:center">作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:center">指令级</td>
+<td style="text-align:center">原子指令（如 LOCK XADD）</td>
+<td style="text-align:center">保证操作不可打断</td>
+</tr>
+<tr>
+<td style="text-align:center">缓存级</td>
+<td style="text-align:center">MESI 协议</td>
+<td style="text-align:center">控制缓存行访问，避免冲突</td>
+</tr>
+<tr>
+<td style="text-align:center">编译器级</td>
+<td style="text-align:center">编译器屏障</td>
+<td style="text-align:center">防止指令重排</td>
+</tr>
+<tr>
+<td style="text-align:center">CPU级</td>
+<td style="text-align:center">内存屏障</td>
+<td style="text-align:center">保证执行顺序</td>
+</tr>
+<tr>
+<td style="text-align:center">高级机制</td>
+<td style="text-align:center">事务性内存</td>
+<td style="text-align:center">实现复杂原子逻辑（可选）</td>
+</tr>
+</tbody>
+</table>
+<h2 id="release-acquire-语义">release-acquire 语义</h2>
+<h2 id="指令重排序">指令重排序</h2>
+<ol>
+<li>编译器指令重排：编译器屏障防止指令重排</li>
+<li>CPU 乱序执行：内存屏障保证执行顺序。</li>
+</ol>
+<h2 id="原子指令">原子指令</h2>
+<p>原子指令（如 LOCK XADD）：保证操作不可打断</p>
+<h2 id="Load-Store-Buffer">Load / Store Buffer</h2>
+<h2 id="缓存行">缓存行</h2>
+<h2 id="内存屏障">内存屏障</h2>
+
+      
+    </div>
+
+    
+    
+    
+      <footer class="post-footer">
+        <div class="post-eof"></div>
+      </footer>
+  </article>
+  
+  
+  
+
+      
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="en, zh_CN">
     <link itemprop="mainEntityOfPage" href="https://bi-an.github.io/blog/2025/08/26/tech/cpp/compile-link/pic-position-independent-code/">
 
     <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
@@ -219,7 +395,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-24 02:49:31" itemprop="dateModified" datetime="2026-12-24T02:49:31+00:00">2026-12-24</time>
+                <time title="Modified: 2026-12-24 02:51:07" itemprop="dateModified" datetime="2026-12-24T02:51:07+00:00">2026-12-24</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -537,7 +713,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-24 02:49:31" itemprop="dateModified" datetime="2026-12-24T02:49:31+00:00">2026-12-24</time>
+                <time title="Modified: 2026-12-24 02:51:07" itemprop="dateModified" datetime="2026-12-24T02:51:07+00:00">2026-12-24</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -1264,7 +1440,7 @@ libc 层。</strong></p>
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-24 02:49:31" itemprop="dateModified" datetime="2026-12-24T02:49:31+00:00">2026-12-24</time>
+                <time title="Modified: 2026-12-24 02:51:07" itemprop="dateModified" datetime="2026-12-24T02:51:07+00:00">2026-12-24</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -1469,7 +1645,7 @@ malloc 需要兼容各种尺寸，碎片和内存抖动不可避免。</p>
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-24 02:49:31" itemprop="dateModified" datetime="2026-12-24T02:49:31+00:00">2026-12-24</time>
+                <time title="Modified: 2026-12-24 02:51:07" itemprop="dateModified" datetime="2026-12-24T02:51:07+00:00">2026-12-24</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -1642,7 +1818,7 @@ Tag字段存储了主存中数据的地址信息，当CPU访问主存时，首�
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-24 02:49:31" itemprop="dateModified" datetime="2026-12-24T02:49:31+00:00">2026-12-24</time>
+                <time title="Modified: 2026-12-24 02:51:07" itemprop="dateModified" datetime="2026-12-24T02:51:07+00:00">2026-12-24</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -1955,7 +2131,7 @@ ightarrow</annotation></semantics></math></span><span class="katex-html" aria-hi
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-24 02:49:31" itemprop="dateModified" datetime="2026-12-24T02:49:31+00:00">2026-12-24</time>
+                <time title="Modified: 2026-12-24 02:51:07" itemprop="dateModified" datetime="2026-12-24T02:51:07+00:00">2026-12-24</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -2037,7 +2213,7 @@ ightarrow</annotation></semantics></math></span><span class="katex-html" aria-hi
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-24 02:49:31" itemprop="dateModified" datetime="2026-12-24T02:49:31+00:00">2026-12-24</time>
+                <time title="Modified: 2026-12-24 02:51:07" itemprop="dateModified" datetime="2026-12-24T02:51:07+00:00">2026-12-24</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -2499,7 +2675,7 @@ ightarrow</annotation></semantics></math></span><span class="katex-html" aria-hi
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-24 02:49:31" itemprop="dateModified" datetime="2026-12-24T02:49:31+00:00">2026-12-24</time>
+                <time title="Modified: 2026-12-24 02:51:07" itemprop="dateModified" datetime="2026-12-24T02:51:07+00:00">2026-12-24</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -2636,7 +2812,7 @@ ightarrow</annotation></semantics></math></span><span class="katex-html" aria-hi
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-24 02:49:31" itemprop="dateModified" datetime="2026-12-24T02:49:31+00:00">2026-12-24</time>
+                <time title="Modified: 2026-12-24 02:51:07" itemprop="dateModified" datetime="2026-12-24T02:51:07+00:00">2026-12-24</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -2738,120 +2914,6 @@ ightarrow</annotation></semantics></math></span><span class="katex-html" aria-hi
   
   
 
-      
-  
-  
-  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="en, zh_CN">
-    <link itemprop="mainEntityOfPage" href="https://bi-an.github.io/blog/2025/08/19/tech/thread/thread-local-storage/">
-
-    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
-      <meta itemprop="image" content="/blog/images/avatar.gif">
-      <meta itemprop="name" content="bi-an">
-      <meta itemprop="description" content="">
-    </span>
-
-    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
-      <meta itemprop="name" content="江南人物的博客">
-    </span>
-      <header class="post-header">
-        <h2 class="post-title" itemprop="name headline">
-          
-            <a href="/blog/2025/08/19/tech/thread/thread-local-storage/" class="post-title-link" itemprop="url">thread_local的实现</a>
-        </h2>
-
-        <div class="post-meta">
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-calendar"></i>
-              </span>
-              <span class="post-meta-item-text">Posted on</span>
-
-              <time title="Created: 2025-08-19 19:41:37" itemprop="dateCreated datePublished" datetime="2025-08-19T19:41:37+00:00">2025-08-19</time>
-            </span>
-              <span class="post-meta-item">
-                <span class="post-meta-item-icon">
-                  <i class="far fa-calendar-check"></i>
-                </span>
-                <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-24 02:49:31" itemprop="dateModified" datetime="2026-12-24T02:49:31+00:00">2026-12-24</time>
-              </span>
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-folder"></i>
-              </span>
-              <span class="post-meta-item-text">In</span>
-                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
-                  <a href="/blog/categories/thread/" itemprop="url" rel="index"><span itemprop="name">thread</span></a>
-                </span>
-            </span>
-
-          
-
-        </div>
-      </header>
-
-    
-    
-    
-    <div class="post-body" itemprop="articleBody">
-
-      
-          <ol>
-<li>thread_local 的基本语义</li>
-</ol>
-<p>C++11 引入的存储类型说明符：</p>
-<p>thread_local int x = 0;</p>
-<p>表示 每个线程都有一份独立的 x，互不干扰。</p>
-<p>生命周期：跟普通静态变量类似（全局存活直到线程退出）。</p>
-<ol start="2">
-<li>底层实现原理</li>
-</ol>
-<p>它的实现依赖于 TLS (Thread Local Storage, 线程局部存储) 机制。</p>
-<p>在 ELF/Linux 下：</p>
-<p>编译器在 .tdata / .tbss 段里为 thread_local 变量分配空间（就像全局变量在 .data / .bss 段里）。</p>
-<p>程序加载时，动态链接器（<a target="_blank" rel="noopener" href="http://ld.so">ld.so</a>）会记录这些 TLS 变量的“模板布局”。</p>
-<p>每个线程启动时，线程库（glibc/pthread）会：</p>
-<p>给这个线程分配一块 TLS 块（通常放在线程栈附近，或者专门的内存页）。</p>
-<p>把 .tdata 里的初始值拷贝到这个线程的 TLS 块。</p>
-<p>.tbss 部分（未初始化的 thread_local）则清零。</p>
-<p>线程访问 thread_local 时，编译器生成的代码会通过 TLS 寄存器（如 x86-64 的 FS/GS 段寄存器）+ 偏移量，找到对应线程的存储单元。</p>
-<p>例如 x86-64 Linux 上，errno 就是：</p>
-<p>#define errno (*__errno_location())</p>
-<p>而 __errno_location() 内部就是通过 %fs:offset 找到 TLS 块里的 errno。</p>
-<ol start="3">
-<li>存放在哪里？</li>
-</ol>
-<p>Windows：在 TEB (Thread Environment Block) 里有 TLS 指针，__declspec(thread) 就用它。</p>
-<p>Linux/ELF：在每个线程的 TLS 块里（通常分配在线程栈附近的一片内存区域）。访问通过 FS/GS 寄存器。</p>
-<p>编译器细节：</p>
-<p>GCC/Clang 默认用 “动态 TLS 模型”（访问时通过动态链接器查询 TLS 偏移）。</p>
-<p>如果加 -ftls-model=initial-exec，编译器会直接用固定偏移访问 TLS，速度更快（但要求变量在主程序或静态库里）。</p>
-<ol start="4">
-<li>示例</li>
-</ol>
-<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;iostream&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;thread&gt;</span></span></span><br><span class="line"><span class="keyword">thread_local</span> <span class="type">int</span> counter = <span class="number">0</span>;</span><br><span class="line"></span><br><span class="line"><span class="function"><span class="type">void</span> <span class="title">worker</span><span class="params">(<span class="type">int</span> id)</span> </span>&#123;</span><br><span class="line">    <span class="keyword">for</span> (<span class="type">int</span> i = <span class="number">0</span>; i &lt; <span class="number">3</span>; i++) &#123;</span><br><span class="line">        counter++;</span><br><span class="line">        std::cout &lt;&lt; <span class="string">&quot;Thread &quot;</span> &lt;&lt; id &lt;&lt; <span class="string">&quot;: counter = &quot;</span> &lt;&lt; counter &lt;&lt; <span class="string">&quot;\n&quot;</span>;</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="function"><span class="type">int</span> <span class="title">main</span><span class="params">()</span> </span>&#123;</span><br><span class="line">    <span class="function">std::thread <span class="title">t1</span><span class="params">(worker, <span class="number">1</span>)</span></span>;</span><br><span class="line">    <span class="function">std::thread <span class="title">t2</span><span class="params">(worker, <span class="number">2</span>)</span></span>;</span><br><span class="line">    t1.<span class="built_in">join</span>();</span><br><span class="line">    t2.<span class="built_in">join</span>();</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
-<p>输出大致是：</p>
-<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">Thread 1: counter = 1</span><br><span class="line">Thread 1: counter = 2</span><br><span class="line">Thread 1: counter = 3</span><br><span class="line">Thread 2: counter = 1</span><br><span class="line">Thread 2: counter = 2</span><br><span class="line">Thread 2: counter = 3</span><br></pre></td></tr></table></figure>
-<p>说明 counter 在不同线程里独立。</p>
-<p>✅ 总结：</p>
-<p>thread_local 变量放在 TLS 段，每个线程有自己的拷贝。</p>
-<p>访问是通过 线程局部存储寄存器（FS/GS）+ 偏移量 实现的。</p>
-<p>存储空间由线程库在创建线程时分配和初始化。</p>
-
-      
-    </div>
-
-    
-    
-    
-      <footer class="post-footer">
-        <div class="post-eof"></div>
-      </footer>
-  </article>
-  
-  
-  
-
 
   
   <nav class="pagination">
@@ -2923,7 +2985,7 @@ ightarrow</annotation></semantics></math></span><span class="katex-html" aria-hi
       <div class="site-state-item site-state-posts">
           <a href="/blog/archives/">
         
-          <span class="site-state-item-count">151</span>
+          <span class="site-state-item-count">152</span>
           <span class="site-state-item-name">posts</span>
         </a>
       </div>
@@ -2936,7 +2998,7 @@ ightarrow</annotation></semantics></math></span><span class="katex-html" aria-hi
       <div class="site-state-item site-state-tags">
             <a href="/blog/tags/">
           
-        <span class="site-state-item-count">46</span>
+        <span class="site-state-item-count">48</span>
         <span class="site-state-item-name">tags</span></a>
       </div>
   </nav>

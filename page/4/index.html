@@ -188,6 +188,280 @@
   
   
   <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="en, zh_CN">
+    <link itemprop="mainEntityOfPage" href="https://bi-an.github.io/blog/2026/07/23/tech/memory/virtual-memory-thread-stack-analysis/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/blog/images/avatar.gif">
+      <meta itemprop="name" content="bi-an">
+      <meta itemprop="description" content="">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="江南人物的博客">
+    </span>
+      <header class="post-header">
+        <h2 class="post-title" itemprop="name headline">
+          
+            <a href="/blog/2026/07/23/tech/memory/virtual-memory-thread-stack-analysis/" class="post-title-link" itemprop="url">为什么同一个多线程程序在两台机器上 Virtual Memory 差了 10 倍？</a>
+        </h2>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">Posted on</span>
+
+              <time title="Created: 2026-07-23 15:03:18" itemprop="dateCreated datePublished" datetime="2026-07-23T15:03:18+00:00">2026-07-23</time>
+            </span>
+              <span class="post-meta-item">
+                <span class="post-meta-item-icon">
+                  <i class="far fa-calendar-check"></i>
+                </span>
+                <span class="post-meta-item-text">Edited on</span>
+                <time title="Modified: 2026-12-24 02:51:07" itemprop="dateModified" datetime="2026-12-24T02:51:07+00:00">2026-12-24</time>
+              </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">In</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/blog/categories/memory/" itemprop="url" rel="index"><span itemprop="name">memory</span></a>
+                </span>
+            </span>
+
+          
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+          <h2 id="现象">现象</h2>
+<p>同一多线程工具、同一版本、同一份输入，在两台机器上跑完后，日志里的峰值内存对不上：</p>
+<table>
+<thead>
+<tr>
+<th>机器</th>
+<th>Peak RSS</th>
+<th>Peak Virt</th>
+<th>Virt / RSS</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>机器 A</td>
+<td>473 GB</td>
+<td>518 GB</td>
+<td>1.09</td>
+</tr>
+<tr>
+<td>机器 B</td>
+<td>478 GB</td>
+<td>5485 GB</td>
+<td>11.5</td>
+</tr>
+</tbody>
+</table>
+<p>RSS 只差约 5 GB，Virt 却差约 4967 GB（近 5 TB）。两次运行都正常结束（exit status 0），结果也正确。机器 B 多带了 <code>-mc</code>，并行度更高，但后文估算表明两机线程数接近（约 144），单凭执行路径解释不了 Virt 差这么多。</p>
+<p>问题变成：日志里的 Virt 异常，是不是真出了内存问题？</p>
+<h2 id="排查">排查</h2>
+<h3 id="排除-OOM-与泄漏">排除 OOM 与泄漏</h3>
+<table>
+<thead>
+<tr>
+<th>机器</th>
+<th>freeSwap / totalSwap</th>
+<th>退出码</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>机器 A</td>
+<td>126 GB / 128 GB</td>
+<td>0</td>
+</tr>
+<tr>
+<td>机器 B</td>
+<td>128 GB / 128 GB</td>
+<td>0</td>
+</tr>
+</tbody>
+</table>
+<p>RSS 接近、swap 几乎没动、结果正确——更像监控数字异常，而不是进程把物理内存吃爆了。</p>
+<h3 id="对比-ulimit">对比 ulimit</h3>
+<table>
+<thead>
+<tr>
+<th>机器</th>
+<th><code>ulimit -s</code>（kbytes）</th>
+<th>约合每线程栈</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>机器 A</td>
+<td>42768</td>
+<td>~42 MB</td>
+</tr>
+<tr>
+<td>机器 B</td>
+<td>33554432</td>
+<td>32 GB</td>
+</tr>
+</tbody>
+</table>
+<p>栈限制相差约 785 倍。若程序用的是默认线程栈，这条差异值得顺着查。</p>
+<h3 id="定量估算">定量估算</h3>
+<p>输入相同、RSS 接近，可近似认为线程数 (N) 差不多。若线程走默认栈，Virt 差应主要来自「每线程栈预留」之差：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">ΔVirt          = 5485 − 518 = 4967 GB</span><br><span class="line">Δstack/thread  = 32.000 − 0.041 = 31.959 GB</span><br><span class="line">N（上界）      = 4967 / 31.959 ≈ 155</span><br></pre></td></tr></table></figure>
+<p>上界假设除线程栈外其余 Virt 完全相同。日志里还有更早的一段：多线程计算启动前、内存库刚加载完时，两机 Virt 已经差约 377 GB（A：Virt 252 GB / RSS 251 GB；B：Virt 629 GB / RSS 251 GB）。差额来源未完全确认，可能是分配器预留，也可能含少量早期线程。从总差里扣掉后再估：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">N（下界）= (4967 − 377) / 31.959 ≈ 144</span><br></pre></td></tr></table></figure>
+<p>(N) 大约在 144～155。两种估法都指向同一方向：<strong>Virt 膨胀的主体，可以用 <code>ulimit -s</code> 造成的栈预留差解释。</strong></p>
+<h2 id="根因">根因</h2>
+<p>未调用 <code>pthread_attr_setstacksize</code> 时，<code>pthread_create</code> 默认取 <code>RLIMIT_STACK</code>（即 <code>ulimit -s</code>）。内核为每个线程预留对应大小的虚拟地址区间：</p>
+<ol>
+<li>预留立刻计入进程 VSZ（日志里的 Virt）</li>
+<li>不立即分配物理页，故不计入 RSS</li>
+<li>线程真正写入栈时，才缺页映射物理页</li>
+</ol>
+<p>按约 144 线程估算：</p>
+<table>
+<thead>
+<tr>
+<th>机器</th>
+<th>每线程栈</th>
+<th>线程栈合计计入 Virt</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>机器 A</td>
+<td>42 MB</td>
+<td>≈ 6 GB</td>
+</tr>
+<tr>
+<td>机器 B</td>
+<td>32 GB</td>
+<td>≈ 4608 GB</td>
+</tr>
+</tbody>
+</table>
+<p>两机任务量和线程数接近，Virt 差的主因是每线程栈预留差了约 785 倍，而不是「机器 B 多干了很多活」。RSS 可以几乎不变：真正触达的页才进 RSS；未触达的栈预留只抬高 Virt。</p>
+<h3 id="题外话：32-位地址空间下的差异">题外话：32 位地址空间下的差异</h3>
+<p>上面「Virt 很大但仍能正常跑完」主要适用于 64 位进程。x86_64 用户态地址空间约 128 TB，本文约 5 TB 的 Virt 远没顶到天花板。</p>
+<p>32 位用户态通常约 3 GB（Linux 默认约 3 GB / 1 GB 用户/内核分割）。这时过大的 <code>ulimit -s</code> 会很快耗尽地址空间：每多一个线程就多占数百 MB 虚拟地址，线程稍多，<code>pthread_create</code> 就会返回 <code>EAGAIN</code>（errno=11，Resource temporarily unavailable），程序直接失败。</p>
+<p>用 <code>ulimit -v 3145728</code> 把虚拟地址空间限制为 3 GB，模拟 32 位上限，实测如下：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br></pre></td><td class="code"><pre><span class="line"># 异常场景：ulimit -s 262144（256 MB/线程）</span><br><span class="line">ulimit -v 3145728; ulimit -s 262144; ./thread-stack-32bit-demo</span><br><span class="line"></span><br><span class="line">ulimit -s (stack/thread) = 256 MB</span><br><span class="line">ulimit -v (virtual addr) = 3072 MB</span><br><span class="line">理论最大线程数 ≈ 3072 / 256 = 12</span><br><span class="line"></span><br><span class="line">  [  0 threads]  Virt =      2 MB   RSS =     1 MB</span><br><span class="line">  [  1 threads]  Virt =    258 MB   RSS =     1 MB   ← 每线程 +256 MB Virt</span><br><span class="line">  [  2 threads]  Virt =    514 MB   RSS =     1 MB   ← RSS 始终只有 1 MB</span><br><span class="line">  [  3 threads]  Virt =    770 MB   RSS =     1 MB</span><br><span class="line">  ...</span><br><span class="line">  [ 11 threads]  Virt =   2818 MB   RSS =     1 MB</span><br><span class="line"></span><br><span class="line">pthread_create 在第 12 个线程时失败: Resource temporarily unavailable (errno=11, EAGAIN)</span><br><span class="line">                                                                     ^^^^^^^^^^^^^^^^^^^^</span><br><span class="line">                         虚拟地址空间耗尽，内核无法为新线程栈执行 mmap，返回 EAGAIN</span><br><span class="line">成功创建线程数: 11</span><br><span class="line"></span><br><span class="line"># 对照组：ulimit -s 8192（8 MB/线程，正常值）</span><br><span class="line">ulimit -v 3145728; ulimit -s 8192; ./thread-stack-32bit-demo</span><br><span class="line"></span><br><span class="line">  [  1 threads]  Virt =     10 MB   RSS =     1 MB   ← 每线程仅 +8 MB Virt</span><br><span class="line">  [  2 threads]  Virt =     18 MB   RSS =     1 MB</span><br><span class="line">  ...（可正常创建 300+ 个线程）</span><br></pre></td></tr></table></figure>
+<p>两组对比很清楚：RSS 全程只有约 1 MB（栈几乎没真正用起来），Virt 却按 <code>ulimit -s</code> 的步长往上加，直到地址空间耗尽报错。对 32 位程序，过大的 <code>ulimit -s</code> 是实质故障；对 64 位程序，同类配置多半只让日志里的 Virt「看起来吓人」。复现程序：</p>
+<figure class="highlight c"><figcaption><span> title:thread-stack-32bit-demo.c</span><a href="/blog/downloads/code/tech/memory/virtual-memory-thread-stack-analysis-01.c">view raw</a></figcaption><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br><span class="line">47</span><br><span class="line">48</span><br><span class="line">49</span><br><span class="line">50</span><br><span class="line">51</span><br><span class="line">52</span><br><span class="line">53</span><br><span class="line">54</span><br><span class="line">55</span><br><span class="line">56</span><br><span class="line">57</span><br><span class="line">58</span><br><span class="line">59</span><br><span class="line">60</span><br><span class="line">61</span><br><span class="line">62</span><br><span class="line">63</span><br><span class="line">64</span><br><span class="line">65</span><br><span class="line">66</span><br><span class="line">67</span><br><span class="line">68</span><br><span class="line">69</span><br><span class="line">70</span><br><span class="line">71</span><br><span class="line">72</span><br><span class="line">73</span><br><span class="line">74</span><br><span class="line">75</span><br><span class="line">76</span><br><span class="line">77</span><br><span class="line">78</span><br><span class="line">79</span><br><span class="line">80</span><br><span class="line">81</span><br><span class="line">82</span><br><span class="line">83</span><br><span class="line">84</span><br><span class="line">85</span><br><span class="line">86</span><br><span class="line">87</span><br><span class="line">88</span><br><span class="line">89</span><br><span class="line">90</span><br><span class="line">91</span><br><span class="line">92</span><br><span class="line">93</span><br><span class="line">94</span><br><span class="line">95</span><br><span class="line">96</span><br><span class="line">97</span><br><span class="line">98</span><br><span class="line">99</span><br><span class="line">100</span><br><span class="line">101</span><br><span class="line">102</span><br><span class="line">103</span><br><span class="line">104</span><br><span class="line">105</span><br><span class="line">106</span><br><span class="line">107</span><br><span class="line">108</span><br><span class="line">109</span><br><span class="line">110</span><br><span class="line">111</span><br><span class="line">112</span><br><span class="line">113</span><br><span class="line">114</span><br><span class="line">115</span><br><span class="line">116</span><br><span class="line">117</span><br><span class="line">118</span><br><span class="line">119</span><br><span class="line">120</span><br><span class="line">121</span><br><span class="line">122</span><br><span class="line">123</span><br><span class="line">124</span><br><span class="line">125</span><br><span class="line">126</span><br><span class="line">127</span><br><span class="line">128</span><br><span class="line">129</span><br><span class="line">130</span><br><span class="line">131</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">/*</span></span><br><span class="line"><span class="comment"> * thread-stack-32bit-demo.c</span></span><br><span class="line"><span class="comment"> *</span></span><br><span class="line"><span class="comment"> * 演示：ulimit -s 过大时，有限虚拟地址空间内线程创建失败的过程。</span></span><br><span class="line"><span class="comment"> *</span></span><br><span class="line"><span class="comment"> * ============================================================</span></span><br><span class="line"><span class="comment"> * 测试 32-bit 虚拟地址受限场景的两种方法</span></span><br><span class="line"><span class="comment"> * ============================================================</span></span><br><span class="line"><span class="comment"> *</span></span><br><span class="line"><span class="comment"> * 【方法一】真正编译为 32-bit 二进制（最真实）</span></span><br><span class="line"><span class="comment"> *</span></span><br><span class="line"><span class="comment"> *   前提：需安装 32-bit 开发库</span></span><br><span class="line"><span class="comment"> *     RHEL/CentOS:  sudo yum install glibc-devel.i686 libgcc.i686</span></span><br><span class="line"><span class="comment"> *     Ubuntu/Debian: sudo apt install gcc-multilib</span></span><br><span class="line"><span class="comment"> *</span></span><br><span class="line"><span class="comment"> *   编译：</span></span><br><span class="line"><span class="comment"> *     gcc -m32 -o thread-stack-32bit-demo thread-stack-32bit-demo.c -lpthread</span></span><br><span class="line"><span class="comment"> *</span></span><br><span class="line"><span class="comment"> *   运行：进程天然受 32-bit 用户态 ~3 GB 地址空间限制，无需 ulimit -v</span></span><br><span class="line"><span class="comment"> *     ulimit -s 262144    # 每线程栈 256 MB</span></span><br><span class="line"><span class="comment"> *     ./thread-stack-32bit-demo</span></span><br><span class="line"><span class="comment"> *</span></span><br><span class="line"><span class="comment"> * ------------------------------------------------------------</span></span><br><span class="line"><span class="comment"> *</span></span><br><span class="line"><span class="comment"> * 【方法二】64-bit 二进制 + ulimit -v 模拟（无需额外依赖）</span></span><br><span class="line"><span class="comment"> *</span></span><br><span class="line"><span class="comment"> *   ulimit -v 限制进程的最大虚拟地址空间（RLIMIT_AS），</span></span><br><span class="line"><span class="comment"> *   效果与 32-bit 地址空间受限完全等价：mmap 超出上限时同样返回 EAGAIN，</span></span><br><span class="line"><span class="comment"> *   pthread_create 因无法为新线程栈分配地址而失败。</span></span><br><span class="line"><span class="comment"> *</span></span><br><span class="line"><span class="comment"> *   编译：</span></span><br><span class="line"><span class="comment"> *     gcc -o thread-stack-32bit-demo thread-stack-32bit-demo.c -lpthread</span></span><br><span class="line"><span class="comment"> *</span></span><br><span class="line"><span class="comment"> *   运行：</span></span><br><span class="line"><span class="comment"> *     ulimit -v 3145728   # 限制虚拟地址空间为 3 GB（模拟 32-bit 用户态上限）</span></span><br><span class="line"><span class="comment"> *     ulimit -s 262144    # 每线程栈 256 MB</span></span><br><span class="line"><span class="comment"> *     ./thread-stack-32bit-demo</span></span><br><span class="line"><span class="comment"> *</span></span><br><span class="line"><span class="comment"> * ============================================================</span></span><br><span class="line"><span class="comment"> * 对照组（正常 ulimit -s，两种方法均适用）</span></span><br><span class="line"><span class="comment"> * ============================================================</span></span><br><span class="line"><span class="comment"> *   ulimit -v 3145728</span></span><br><span class="line"><span class="comment"> *   ulimit -s 8192      # 正常值：8 MB/线程，同样地址空间可创建 300+ 线程</span></span><br><span class="line"><span class="comment"> *   ./thread-stack-32bit-demo</span></span><br><span class="line"><span class="comment"> */</span></span><br><span class="line"></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdio.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdlib.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;pthread.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;string.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;errno.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;unistd.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;sys/resource.h&gt;</span></span></span><br><span class="line"></span><br><span class="line"><span class="type">static</span> <span class="keyword">volatile</span> <span class="type">int</span> keep_running = <span class="number">1</span>;</span><br><span class="line"></span><br><span class="line"><span class="comment">/* 从 /proc/self/status 读取 VmSize 和 VmRSS，单位 MB */</span></span><br><span class="line"><span class="type">static</span> <span class="type">void</span> <span class="title function_">print_mem</span><span class="params">(<span class="type">int</span> n_threads)</span> {</span><br><span class="line">    FILE *f = fopen(<span class="string">&quot;/proc/self/status&quot;</span>, <span class="string">&quot;r&quot;</span>);</span><br><span class="line">    <span class="keyword">if</span> (!f) <span class="keyword">return</span>;</span><br><span class="line">    <span class="type">char</span> line[<span class="number">256</span>];</span><br><span class="line">    <span class="type">long</span> vmsize_kb = <span class="number">-1</span>, vmrss_kb = <span class="number">-1</span>;</span><br><span class="line">    <span class="keyword">while</span> (fgets(line, <span class="keyword">sizeof</span>(line), f)) {</span><br><span class="line">        <span class="keyword">if</span> (<span class="built_in">strncmp</span>(line, <span class="string">&quot;VmSize:&quot;</span>, <span class="number">7</span>) == <span class="number">0</span>) <span class="built_in">sscanf</span>(line + <span class="number">7</span>, <span class="string">&quot;%ld&quot;</span>, &amp;vmsize_kb);</span><br><span class="line">        <span class="keyword">if</span> (<span class="built_in">strncmp</span>(line, <span class="string">&quot;VmRSS:&quot;</span>,  <span class="number">6</span>) == <span class="number">0</span>) <span class="built_in">sscanf</span>(line + <span class="number">6</span>, <span class="string">&quot;%ld&quot;</span>, &amp;vmrss_kb);</span><br><span class="line">    }</span><br><span class="line">    fclose(f);</span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;  [%3d threads]  Virt = %6ld MB   RSS = %5ld MB\n&quot;</span>,</span><br><span class="line">           n_threads, vmsize_kb / <span class="number">1024</span>, vmrss_kb / <span class="number">1024</span>);</span><br><span class="line">    fflush(<span class="built_in">stdout</span>);</span><br><span class="line">}</span><br><span class="line"></span><br><span class="line"><span class="type">static</span> <span class="type">void</span> *<span class="title function_">thread_func</span><span class="params">(<span class="type">void</span> *arg)</span> {</span><br><span class="line">    (<span class="type">void</span>)arg;</span><br><span class="line">    <span class="keyword">while</span> (keep_running)</span><br><span class="line">        sleep(<span class="number">1</span>);</span><br><span class="line">    <span class="keyword">return</span> <span class="literal">NULL</span>;</span><br><span class="line">}</span><br><span class="line"></span><br><span class="line"><span class="type">int</span> <span class="title function_">main</span><span class="params">(<span class="type">void</span>)</span> {</span><br><span class="line">    <span class="comment">/* 读取当前 ulimit 设置 */</span></span><br><span class="line">    <span class="class"><span class="keyword">struct</span> <span class="title">rlimit</span> <span class="title">rl_stack</span>, <span class="title">rl_as</span>;</span></span><br><span class="line">    getrlimit(RLIMIT_STACK, &amp;rl_stack);</span><br><span class="line">    getrlimit(RLIMIT_AS,    &amp;rl_as);</span><br><span class="line"></span><br><span class="line">    <span class="type">long</span> stack_mb = (<span class="type">long</span>)(rl_stack.rlim_cur / <span class="number">1024</span> / <span class="number">1024</span>);</span><br><span class="line">    <span class="type">long</span> as_mb    = (rl_as.rlim_cur == RLIM_INFINITY)</span><br><span class="line">                    ? <span class="number">-1</span></span><br><span class="line">                    : (<span class="type">long</span>)(rl_as.rlim_cur / <span class="number">1024</span> / <span class="number">1024</span>);</span><br><span class="line"></span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;========================================\n&quot;</span>);</span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;ulimit -s (stack/thread) = %ld MB\n&quot;</span>, stack_mb);</span><br><span class="line">    <span class="keyword">if</span> (as_mb &lt; <span class="number">0</span>)</span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;ulimit -v (virtual addr) = unlimited\n&quot;</span>);</span><br><span class="line">    <span class="keyword">else</span></span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;ulimit -v (virtual addr) = %ld MB\n&quot;</span>, as_mb);</span><br><span class="line"></span><br><span class="line">    <span class="keyword">if</span> (as_mb &gt; <span class="number">0</span> &amp;&amp; stack_mb &gt; <span class="number">0</span>)</span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;理论最大线程数 ≈ %ld / %ld = %ld\n&quot;</span>,</span><br><span class="line">               as_mb, stack_mb, as_mb / stack_mb);</span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;========================================\n\n&quot;</span>);</span><br><span class="line"></span><br><span class="line">    print_mem(<span class="number">0</span>);   <span class="comment">/* 基线 */</span></span><br><span class="line"></span><br><span class="line">    <span class="type">pthread_t</span> threads[<span class="number">1024</span>];</span><br><span class="line">    <span class="type">int</span> i;</span><br><span class="line">    <span class="keyword">for</span> (i = <span class="number">0</span>; i &lt; <span class="number">1024</span>; i++) {</span><br><span class="line">        <span class="type">int</span> ret = pthread_create(&amp;threads[i], <span class="literal">NULL</span>, thread_func, <span class="literal">NULL</span>);</span><br><span class="line">        <span class="keyword">if</span> (ret != <span class="number">0</span>) {</span><br><span class="line">            <span class="type">const</span> <span class="type">char</span> *meaning = (ret == EAGAIN) ? <span class="string">&quot;EAGAIN: 虚拟地址空间耗尽，无法为线程栈执行 mmap&quot;</span></span><br><span class="line">                                : (ret == ENOMEM) ? <span class="string">&quot;ENOMEM: 物理内存不足&quot;</span></span><br><span class="line">                                :                   <span class="string">&quot;其他错误&quot;</span>;</span><br><span class="line">            <span class="built_in">printf</span>(<span class="string">&quot;\npthread_create 在第 %d 个线程时失败\n&quot;</span>, i + <span class="number">1</span>);</span><br><span class="line">            <span class="built_in">printf</span>(<span class="string">&quot;  errno = %d (%s)\n&quot;</span>, ret, strerror(ret));</span><br><span class="line">            <span class="built_in">printf</span>(<span class="string">&quot;  含义 : %s\n&quot;</span>, meaning);</span><br><span class="line">            <span class="built_in">printf</span>(<span class="string">&quot;成功创建线程数: %d\n&quot;</span>, i);</span><br><span class="line">            print_mem(i);</span><br><span class="line">            keep_running = <span class="number">0</span>;</span><br><span class="line">            <span class="keyword">for</span> (<span class="type">int</span> j = <span class="number">0</span>; j &lt; i; j++)</span><br><span class="line">                pthread_join(threads[j], <span class="literal">NULL</span>);</span><br><span class="line">            <span class="keyword">return</span> <span class="number">1</span>;</span><br><span class="line">        }</span><br><span class="line">        print_mem(i + <span class="number">1</span>);</span><br><span class="line">    }</span><br><span class="line"></span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;达到测试上限 1024 个线程，未触发失败。\n&quot;</span>);</span><br><span class="line">    keep_running = <span class="number">0</span>;</span><br><span class="line">    <span class="keyword">for</span> (<span class="type">int</span> j = <span class="number">0</span>; j &lt; i; j++)</span><br><span class="line">        pthread_join(threads[j], <span class="literal">NULL</span>);</span><br><span class="line">    <span class="keyword">return</span> <span class="number">0</span>;</span><br><span class="line">}</span><br></pre></td></tr></table></figure>
+<h2 id="定位方法">定位方法</h2>
+<p>这次是日志对比触发的个案。若以后再看到 Virt 远大于 RSS，仍建议先定位最大的映射段，再归因（文件 <code>mmap</code>、分配器预留、共享内存等都可能）。</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">cat</span> /proc/&lt;PID&gt;/status | grep -E <span class="string">&#x27;VmSize|VmRSS|VmSwap&#x27;</span></span><br><span class="line">pmap -x &lt;PID&gt; | <span class="built_in">sort</span> -k3 -rn | <span class="built_in">head</span> -10</span><br></pre></td></tr></table></figure>
+<p><code>pmap -x</code> 里：Kbytes 是段的虚拟大小（进 Virt），RSS 是驻留页，Mapping 标明类型（<code>[stack:TID]</code>、<code>[heap]</code>、路径、<code>[anon]</code> 等）。</p>
+<p>本次这类场景下，<code>ulimit -s</code> 为 32 GB 时，排序结果通常类似：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">Address           Kbytes       RSS   Dirty Mode  Mapping</span><br><span class="line">00007f1200000000  33554432      128       0 rw--- [stack:4312]</span><br><span class="line">00007f2200000000  33554432       64       0 rw--- [stack:4313]</span><br><span class="line">...（约 144 行 [stack:*]）</span><br><span class="line">0000000001a00000   524288   263144   263144 rw--- [heap]</span><br></pre></td></tr></table></figure>
+<p>单段 Kbytes = 33554432 即约 32 GB 虚拟预留，RSS 往往只有几十到几百 KB。</p>
+<ul>
+<li><code>[stack:N]</code> → 查 <code>ulimit -s</code> 和线程数</li>
+<li>大块 <code>[anon]</code> → 查分配器或显式 <code>mmap</code></li>
+<li>具名路径 → 查映射文件大小</li>
+</ul>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">awk <span class="string">&#x27;/\[stack/&#123;s=1&#125; s &amp;&amp; /^Size/&#123;sum+=$2; s=0&#125; END&#123;print sum/1024 &quot; MB&quot;&#125;&#x27;</span> \</span><br><span class="line">    /proc/&lt;PID&gt;/smaps</span><br><span class="line"><span class="built_in">ulimit</span> -s</span><br><span class="line"><span class="built_in">cat</span> /proc/&lt;PID&gt;/status | grep Threads</span><br></pre></td></tr></table></figure>
+<h2 id="结论">结论</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>机器 A</th>
+<th>机器 B</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ulimit -s</code></td>
+<td>42 MB</td>
+<td>32 GB</td>
+</tr>
+<tr>
+<td>线程数（默认栈）</td>
+<td>~144</td>
+<td>~144</td>
+</tr>
+<tr>
+<td>线程栈合计 Virt</td>
+<td>~6 GB</td>
+<td>~4608 GB</td>
+</tr>
+<tr>
+<td>Peak RSS</td>
+<td>473 GB</td>
+<td>478 GB</td>
+</tr>
+<tr>
+<td>Peak Virt</td>
+<td>518 GB</td>
+<td>5485 GB</td>
+</tr>
+<tr>
+<td>运行是否正常</td>
+<td>是</td>
+<td>是</td>
+</tr>
+</tbody>
+</table>
+<p><strong>这次日志里的 Virt「异常」，不是泄漏，也不是跑挂了。</strong> 两机默认线程栈都绑在 <code>RLIMIT_STACK</code> 上，而 <code>ulimit -s</code> 差了约 785 倍，多线程一叠加，Virt 就被放大到近 10 倍；RSS 与正确性可以保持正常。</p>
+<p>可落地的收尾：</p>
+<table>
+<thead>
+<tr>
+<th>场景</th>
+<th>做法</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>程序内工作线程</td>
+<td>用 <code>pthread_attr_setstacksize</code> 设明确栈大小（如 8 MB）</td>
+</tr>
+<tr>
+<td>机器 / 集群默认</td>
+<td><code>ulimit -s</code> 建议 8～64 MB，避免对多线程负载设 <code>unlimited</code></td>
+</tr>
+<tr>
+<td>看日志 / 告警</td>
+<td>多线程进程优先看 RSS（和 swap），不要单凭 Virt 判内存异常</td>
+</tr>
+<tr>
+<td>跨机对比</td>
+<td>同二进制 Virt 差很多时，先比双方 <code>ulimit -a</code></td>
+</tr>
+</tbody>
+</table>
+
+      
+    </div>
+
+    
+    
+    
+      <footer class="post-footer">
+        <div class="post-eof"></div>
+      </footer>
+  </article>
+  
+  
+  
+
+      
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="en, zh_CN">
     <link itemprop="mainEntityOfPage" href="https://bi-an.github.io/blog/2026/07/16/tech/ic/pn-semiconductor/">
 
     <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
@@ -219,7 +493,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-24 02:49:31" itemprop="dateModified" datetime="2026-12-24T02:49:31+00:00">2026-12-24</time>
+                <time title="Modified: 2026-12-24 02:51:07" itemprop="dateModified" datetime="2026-12-24T02:51:07+00:00">2026-12-24</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -404,7 +678,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-24 02:49:31" itemprop="dateModified" datetime="2026-12-24T02:49:31+00:00">2026-12-24</time>
+                <time title="Modified: 2026-12-24 02:51:07" itemprop="dateModified" datetime="2026-12-24T02:51:07+00:00">2026-12-24</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -905,7 +1179,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-24 02:49:31" itemprop="dateModified" datetime="2026-12-24T02:49:31+00:00">2026-12-24</time>
+                <time title="Modified: 2026-12-24 02:51:07" itemprop="dateModified" datetime="2026-12-24T02:51:07+00:00">2026-12-24</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -1005,7 +1279,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-24 02:49:31" itemprop="dateModified" datetime="2026-12-24T02:49:31+00:00">2026-12-24</time>
+                <time title="Modified: 2026-12-24 02:51:07" itemprop="dateModified" datetime="2026-12-24T02:51:07+00:00">2026-12-24</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -1086,7 +1360,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-24 02:49:31" itemprop="dateModified" datetime="2026-12-24T02:49:31+00:00">2026-12-24</time>
+                <time title="Modified: 2026-12-24 02:51:07" itemprop="dateModified" datetime="2026-12-24T02:51:07+00:00">2026-12-24</time>
               </span>
 
           
@@ -1279,7 +1553,7 @@ PC，落在函数体内）：</p>
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-24 02:49:31" itemprop="dateModified" datetime="2026-12-24T02:49:31+00:00">2026-12-24</time>
+                <time title="Modified: 2026-12-24 02:51:07" itemprop="dateModified" datetime="2026-12-24T02:51:07+00:00">2026-12-24</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -1585,7 +1859,7 @@ PC，落在函数体内）：</p>
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-24 02:49:31" itemprop="dateModified" datetime="2026-12-24T02:49:31+00:00">2026-12-24</time>
+                <time title="Modified: 2026-12-24 02:51:07" itemprop="dateModified" datetime="2026-12-24T02:51:07+00:00">2026-12-24</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -2469,7 +2743,7 @@ PC，落在函数体内）：</p>
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-24 02:49:31" itemprop="dateModified" datetime="2026-12-24T02:49:31+00:00">2026-12-24</time>
+                <time title="Modified: 2026-12-24 02:51:07" itemprop="dateModified" datetime="2026-12-24T02:51:07+00:00">2026-12-24</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -2891,7 +3165,7 @@ PC，落在函数体内）：</p>
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-24 02:49:31" itemprop="dateModified" datetime="2026-12-24T02:49:31+00:00">2026-12-24</time>
+                <time title="Modified: 2026-12-24 02:51:07" itemprop="dateModified" datetime="2026-12-24T02:51:07+00:00">2026-12-24</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -3731,658 +4005,6 @@ PC，落在函数体内）：</p>
   
   
 
-      
-  
-  
-  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="en, zh_CN">
-    <link itemprop="mainEntityOfPage" href="https://bi-an.github.io/blog/2025/12/03/tech/cpp/optimize/spinlock-backoff-algorithm/">
-
-    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
-      <meta itemprop="image" content="/blog/images/avatar.gif">
-      <meta itemprop="name" content="bi-an">
-      <meta itemprop="description" content="">
-    </span>
-
-    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
-      <meta itemprop="name" content="江南人物的博客">
-    </span>
-      <header class="post-header">
-        <h2 class="post-title" itemprop="name headline">
-          
-            <a href="/blog/2025/12/03/tech/cpp/optimize/spinlock-backoff-algorithm/" class="post-title-link" itemprop="url">自旋锁退避算法</a>
-        </h2>
-
-        <div class="post-meta">
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-calendar"></i>
-              </span>
-              <span class="post-meta-item-text">Posted on</span>
-
-              <time title="Created: 2025-12-03 17:37:48" itemprop="dateCreated datePublished" datetime="2025-12-03T17:37:48+00:00">2025-12-03</time>
-            </span>
-              <span class="post-meta-item">
-                <span class="post-meta-item-icon">
-                  <i class="far fa-calendar-check"></i>
-                </span>
-                <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-24 02:49:31" itemprop="dateModified" datetime="2026-12-24T02:49:31+00:00">2026-12-24</time>
-              </span>
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-folder"></i>
-              </span>
-              <span class="post-meta-item-text">In</span>
-                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
-                  <a href="/blog/categories/cpp/" itemprop="url" rel="index"><span itemprop="name">cpp</span></a>
-                </span>
-            </span>
-
-          
-
-        </div>
-      </header>
-
-    
-    
-    
-    <div class="post-body" itemprop="articleBody">
-
-      
-          <h2 id="代码">代码</h2>
-<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">template</span> &lt;<span class="keyword">typename</span> Predicate&gt;</span><br><span class="line"><span class="function"><span class="type">void</span> <span class="title">SpinWaitWhile</span><span class="params">(Predicate pred)</span> </span>&#123;</span><br><span class="line">    <span class="type">int</span> count = <span class="number">0</span>;</span><br><span class="line">    <span class="keyword">while</span> (<span class="built_in">pred</span>()) &#123;</span><br><span class="line">        <span class="keyword">if</span> (count &lt; <span class="number">100</span>) &#123;</span><br><span class="line">            tbb::detail::<span class="built_in">machine_pause</span>(<span class="number">10</span>);</span><br><span class="line">            ++count;</span><br><span class="line">        &#125; <span class="keyword">else</span> <span class="keyword">if</span> (count &lt; <span class="number">200</span>) &#123;</span><br><span class="line">            utils::<span class="built_in">yield</span>();</span><br><span class="line">            ++count;</span><br><span class="line">        &#125; <span class="keyword">else</span> &#123;</span><br><span class="line">            std::this_thread::<span class="built_in">sleep_for</span>(std::chrono::<span class="built_in">microseconds</span>(count/<span class="number">100</span>));</span><br><span class="line">            <span class="keyword">if</span> (count &lt; <span class="number">10000</span>) &#123;</span><br><span class="line">                count += <span class="number">100</span>;</span><br><span class="line">            &#125;</span><br><span class="line">        &#125;</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="function"><span class="type">static</span> <span class="keyword">inline</span> <span class="type">void</span> <span class="title">machine_pause</span><span class="params">(<span class="type">int32_t</span> delay)</span> </span>&#123;</span><br><span class="line"><span class="meta">#<span class="keyword">if</span> __TBB_x86_64 || __TBB_x86_32</span></span><br><span class="line">    <span class="keyword">while</span> (delay-- &gt; <span class="number">0</span>) &#123; _mm_pause(); &#125;</span><br><span class="line"><span class="meta">#<span class="keyword">elif</span> __ARM_ARCH_7A__ || __aarch64__</span></span><br><span class="line">    <span class="keyword">while</span> (delay-- &gt; <span class="number">0</span>) &#123; __asm__ __volatile__(<span class="string">&quot;isb sy&quot;</span> ::: <span class="string">&quot;memory&quot;</span>); &#125;</span><br><span class="line"><span class="meta">#<span class="keyword">else</span> <span class="comment">/* Generic */</span></span></span><br><span class="line">    (<span class="type">void</span>)delay; <span class="comment">// suppress without including _template_helpers.h</span></span><br><span class="line">    <span class="built_in">yield</span>();</span><br><span class="line"><span class="meta">#<span class="keyword">endif</span></span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
-<h2 id="函数说明与CPU周期分析">函数说明与CPU周期分析</h2>
-<p>该自旋锁退避算法采用三级退避策略，逐步降低CPU占用：</p>
-<h3 id="1-第一阶段：machine-pause-count-100">1. 第一阶段：<code>machine_pause()</code> (count &lt; 100)</h3>
-<p><strong>x86架构 (<code>_mm_pause()</code>)</strong></p>
-<ul>
-<li><strong>功能</strong>：执行 <code>PAUSE</code> 指令，提示CPU当前处于自旋等待状态</li>
-<li><strong>系统调用</strong>：❌ <strong>否</strong> - 纯用户态CPU指令</li>
-<li><strong>进入内核态</strong>：❌ <strong>否</strong> - 完全在用户态执行</li>
-<li><strong>调用调度器</strong>：❌ <strong>否</strong> - 不涉及操作系统调度</li>
-<li><strong>CPU周期</strong>：
-<ul>
-<li>Intel处理器：约 <strong>140个周期</strong>（Skylake及以后架构）</li>
-<li>AMD处理器：约 <strong>10-40个周期</strong></li>
-<li>代码中调用 <code>machine_pause(10)</code>，实际执行10次 <code>PAUSE</code> 指令</li>
-</ul>
-</li>
-<li><strong>开销来源</strong>：
-<ul>
-<li>CPU指令执行延迟（主要开销）</li>
-<li>流水线停顿（Pipeline Stall）</li>
-<li>无系统调用开销、无上下文切换开销</li>
-</ul>
-</li>
-<li><strong>作用</strong>：
-<ul>
-<li>降低CPU功耗（避免超线程的忙等待）</li>
-<li>减少内存顺序违规（Memory Order Violation）</li>
-<li>在超线程环境下，让出执行资源给同核心的另一个线程</li>
-</ul>
-</li>
-<li><strong>总开销</strong>：每次循环约 <strong>1400-4000个周期</strong>（Intel）或 <strong>100-400个周期</strong>（AMD）</li>
-</ul>
-<p><strong>ARM架构 (<code>isb sy</code>)</strong></p>
-<ul>
-<li><strong>功能</strong>：指令同步屏障（Instruction Synchronization Barrier），确保所有指令完成</li>
-<li><strong>系统调用</strong>：❌ <strong>否</strong> - 纯用户态CPU指令</li>
-<li><strong>进入内核态</strong>：❌ <strong>否</strong> - 完全在用户态执行</li>
-<li><strong>调用调度器</strong>：❌ <strong>否</strong> - 不涉及操作系统调度</li>
-<li><strong>CPU周期</strong>：约 <strong>10-50个周期</strong>（取决于具体ARM核心）</li>
-<li><strong>开销来源</strong>：
-<ul>
-<li>CPU指令执行延迟（主要开销）</li>
-<li>指令流水线同步等待</li>
-<li>无系统调用开销、无上下文切换开销</li>
-</ul>
-</li>
-<li><strong>作用</strong>：确保内存访问顺序，避免乱序执行导致的问题</li>
-<li><strong>总开销</strong>：每次循环约 <strong>100-500个周期</strong></li>
-</ul>
-<h3 id="2-第二阶段：utils-yield-100-≤-count-200">2. 第二阶段：<code>utils::yield()</code> (100 ≤ count &lt; 200)</h3>
-<ul>
-<li><strong>功能</strong>：主动让出CPU时间片，通常对应 <code>sched_yield()</code> 系统调用</li>
-<li><strong>系统调用</strong>：✅ <strong>是</strong> - 调用 <code>sched_yield()</code> 系统调用（Linux）或 <code>SwitchToThread()</code>（Windows）</li>
-<li><strong>进入内核态</strong>：✅ <strong>是</strong> - 必须进入内核态执行系统调用</li>
-<li><strong>调用调度器</strong>：✅ <strong>是</strong> - 主动调用内核调度器，将当前线程移出运行队列</li>
-<li><strong>CPU周期</strong>：
-<ul>
-<li>系统调用开销：约 <strong>1000-3000个周期</strong>
-<ul>
-<li>用户态到内核态切换：~200-500周期</li>
-<li>系统调用处理：~300-1000周期</li>
-<li>内核态到用户态切换：~200-500周期</li>
-</ul>
-</li>
-<li>调度器开销：约 <strong>2000-5000个周期</strong>
-<ul>
-<li>调度器决策：~500-1500周期</li>
-<li>运行队列操作：~300-800周期</li>
-</ul>
-</li>
-<li>上下文切换开销：约 <strong>3000-15000个周期</strong>（如果发生线程切换）
-<ul>
-<li>寄存器保存/恢复：~1000-3000周期</li>
-<li>TLB刷新：~500-2000周期</li>
-<li>缓存失效：~1500-10000周期</li>
-</ul>
-</li>
-<li>总计：<strong>6000-23000个周期</strong></li>
-</ul>
-</li>
-<li><strong>开销来源</strong>：
-<ul>
-<li><strong>系统调用开销</strong>：用户态/内核态切换（主要开销之一）</li>
-<li><strong>调度器开销</strong>：调度决策和运行队列操作</li>
-<li><strong>上下文切换开销</strong>：如果调度器选择运行其他线程（主要开销）</li>
-<li><strong>缓存失效</strong>：线程切换导致L1/L2缓存失效</li>
-</ul>
-</li>
-<li><strong>作用</strong>：
-<ul>
-<li>让调度器有机会运行其他线程</li>
-<li>避免长时间占用CPU核心</li>
-<li>在锁竞争激烈时，给持有锁的线程更多执行机会</li>
-</ul>
-</li>
-</ul>
-<h3 id="3-第三阶段：sleep-for-count-≥-200">3. 第三阶段：<code>sleep_for()</code> (count ≥ 200)</h3>
-<ul>
-<li><strong>功能</strong>：线程主动睡眠指定时间</li>
-<li><strong>系统调用</strong>：✅ <strong>是</strong> - 调用 <code>nanosleep()</code> 或 <code>futex()</code> 系统调用（Linux）</li>
-<li><strong>进入内核态</strong>：✅ <strong>是</strong> - 必须进入内核态执行系统调用</li>
-<li><strong>调用调度器</strong>：✅ <strong>是</strong> - 将当前线程移出运行队列，放入等待队列</li>
-<li><strong>CPU周期</strong>：
-<ul>
-<li>系统调用开销：约 <strong>1000-3000个周期</strong>
-<ul>
-<li>用户态到内核态切换：~200-500周期</li>
-<li>系统调用处理（设置定时器）：~500-1500周期</li>
-<li>内核态到用户态切换：~200-500周期</li>
-</ul>
-</li>
-<li>调度器开销：约 <strong>3000-8000个周期</strong>
-<ul>
-<li>调度器决策：~500-1500周期</li>
-<li>运行队列操作：~500-1000周期</li>
-<li>等待队列操作：~500-1000周期</li>
-<li>定时器设置：~1500-4500周期</li>
-</ul>
-</li>
-<li>上下文切换开销：约 <strong>7000-42000个周期</strong>（必然发生）
-<ul>
-<li>寄存器保存/恢复：~1000-3000周期</li>
-<li>TLB刷新：~500-2000周期</li>
-<li>缓存失效：~5500-37000周期（L1/L2/L3缓存）</li>
-</ul>
-</li>
-<li>睡眠时间：<code>count/100</code> 微秒（例如 count=200 时睡眠2微秒）</li>
-<li>总计：<strong>11000-53000个周期</strong> + 睡眠时间</li>
-</ul>
-</li>
-<li><strong>开销来源</strong>：
-<ul>
-<li><strong>系统调用开销</strong>：用户态/内核态切换（主要开销之一）</li>
-<li><strong>调度器开销</strong>：调度决策、队列操作、定时器管理（主要开销之一）</li>
-<li><strong>上下文切换开销</strong>：线程必然被切换，寄存器、TLB、缓存全部失效（主要开销）</li>
-<li><strong>定时器开销</strong>：内核定时器设置和管理</li>
-<li><strong>唤醒开销</strong>：定时器到期后唤醒线程的开销（未计入上述周期）</li>
-</ul>
-</li>
-<li><strong>作用</strong>：
-<ul>
-<li>大幅降低CPU占用</li>
-<li>睡眠时间随 <code>count</code> 增长而增加（最大100微秒）</li>
-<li>适用于锁竞争非常激烈或持锁时间较长的情况</li>
-</ul>
-</li>
-</ul>
-<h3 id="退避策略总结">退避策略总结</h3>
-<table>
-<thead>
-<tr>
-<th>阶段</th>
-<th>循环次数</th>
-<th>主要操作</th>
-<th>系统调用</th>
-<th>内核态</th>
-<th>调度器</th>
-<th>CPU周期/次</th>
-<th>适用场景</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>阶段1</td>
-<td>0-99</td>
-<td><code>machine_pause(10)</code></td>
-<td>❌</td>
-<td>❌</td>
-<td>❌</td>
-<td>100-4000</td>
-<td>锁很快释放，短时间等待</td>
-</tr>
-<tr>
-<td>阶段2</td>
-<td>100-199</td>
-<td><code>yield()</code></td>
-<td>✅</td>
-<td>✅</td>
-<td>✅</td>
-<td>6000-23000</td>
-<td>中等竞争，需要让出CPU</td>
-</tr>
-<tr>
-<td>阶段3</td>
-<td>200+</td>
-<td><code>sleep_for()</code></td>
-<td>✅</td>
-<td>✅</td>
-<td>✅</td>
-<td>11000-53000+</td>
-<td>高竞争或长持锁时间</td>
-</tr>
-</tbody>
-</table>
-<h3 id="开销来源对比">开销来源对比</h3>
-<table>
-<thead>
-<tr>
-<th>开销类型</th>
-<th>阶段1 (<code>machine_pause</code>)</th>
-<th>阶段2 (<code>yield</code>)</th>
-<th>阶段3 (<code>sleep_for</code>)</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><strong>CPU指令执行</strong></td>
-<td>✅ 主要开销</td>
-<td>❌</td>
-<td>❌</td>
-</tr>
-<tr>
-<td><strong>系统调用</strong></td>
-<td>❌</td>
-<td>✅ 主要开销之一</td>
-<td>✅ 主要开销之一</td>
-</tr>
-<tr>
-<td><strong>用户态/内核态切换</strong></td>
-<td>❌</td>
-<td>✅ 主要开销之一</td>
-<td>✅ 主要开销之一</td>
-</tr>
-<tr>
-<td><strong>调度器调用</strong></td>
-<td>❌</td>
-<td>✅ 主要开销之一</td>
-<td>✅ 主要开销之一</td>
-</tr>
-<tr>
-<td><strong>上下文切换</strong></td>
-<td>❌</td>
-<td>⚠️ 可能发生</td>
-<td>✅ 必然发生</td>
-</tr>
-<tr>
-<td><strong>缓存失效</strong></td>
-<td>❌</td>
-<td>⚠️ 可能发生</td>
-<td>✅ 必然发生</td>
-</tr>
-<tr>
-<td><strong>定时器管理</strong></td>
-<td>❌</td>
-<td>❌</td>
-<td>✅ 额外开销</td>
-</tr>
-</tbody>
-</table>
-<p>这种分级退避策略能够在锁快速释放时保持低延迟（阶段1，纯用户态，无系统调用开销），同时在竞争激烈时避免浪费CPU资源（阶段2和3，通过系统调用和调度器协作降低CPU占用）。</p>
-<h2 id="PAUSE指令与普通指令的区别">PAUSE指令与普通指令的区别</h2>
-<p>在自旋锁实现中，为什么使用 <code>PAUSE</code> 指令而不是普通的空操作指令（如 <code>NOP</code>）？两者在硬件层面的行为有显著差异：</p>
-<h3 id="1-执行延迟差异">1. 执行延迟差异</h3>
-<table>
-<thead>
-<tr>
-<th>特性</th>
-<th>PAUSE指令</th>
-<th>普通指令（如NOP）</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><strong>执行周期</strong></td>
-<td>约140个周期（Intel）</td>
-<td>1个周期</td>
-</tr>
-<tr>
-<td><strong>流水线行为</strong></td>
-<td>主动暂停流水线</td>
-<td>正常流水线执行</td>
-</tr>
-<tr>
-<td><strong>功耗</strong></td>
-<td>降低功耗</td>
-<td>正常功耗</td>
-</tr>
-</tbody>
-</table>
-<p><strong>为什么PAUSE需要更多周期？</strong></p>
-<ul>
-<li><code>PAUSE</code> 指令被设计为<strong>延迟执行</strong>，而不是快速完成</li>
-<li>CPU会主动等待一段时间，让内存子系统有机会完成待处理的操作</li>
-<li>这140个周期是<strong>有意为之的延迟</strong>，而非性能缺陷</li>
-</ul>
-<h3 id="2-内存顺序违规（Memory-Order-Violation）处理">2. 内存顺序违规（Memory Order Violation）处理</h3>
-<p><strong>普通指令的问题</strong>：</p>
-<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 使用普通循环的自旋锁</span></span><br><span class="line"><span class="keyword">while</span> (lock.<span class="built_in">load</span>() == LOCKED) &#123;</span><br><span class="line">    <span class="comment">// 空循环或NOP - 可能导致内存顺序违规</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
-<ul>
-<li>在超线程（Hyper-Threading）环境下，两个逻辑核心共享执行单元</li>
-<li>如果线程A在自旋等待，线程B在修改锁变量，CPU的乱序执行可能导致：
-<ul>
-<li>线程A<strong>持续读取锁的旧值</strong>（缓存未更新）</li>
-<li>即使线程B已经释放锁，线程A仍无法感知</li>
-<li>造成<strong>虚假的自旋等待</strong></li>
-</ul>
-</li>
-</ul>
-<p><strong>PAUSE指令的解决方案</strong>：</p>
-<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 使用PAUSE的自旋锁</span></span><br><span class="line"><span class="keyword">while</span> (lock.<span class="built_in">load</span>() == LOCKED) &#123;</span><br><span class="line">    _mm_pause(); <span class="comment">// 提示CPU这是自旋等待</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
-<ul>
-<li><code>PAUSE</code> 指令向CPU发出<strong>信号</strong>：当前处于自旋等待状态</li>
-<li>CPU会：
-<ul>
-<li><strong>暂停内存推测执行</strong>（Memory Speculation）</li>
-<li><strong>刷新内存访问队列</strong></li>
-<li><strong>等待内存子系统完成待处理操作</strong></li>
-</ul>
-</li>
-<li>减少内存顺序违规，确保能及时看到锁状态变化</li>
-</ul>
-<h3 id="3-超线程资源分配">3. 超线程资源分配</h3>
-<p><strong>普通指令</strong>：</p>
-<ul>
-<li>两个超线程<strong>竞争相同的执行资源</strong></li>
-<li>自旋线程占用大量执行单元，影响同核心另一个线程的性能</li>
-<li>CPU无法区分&quot;有用工作&quot;和&quot;忙等待&quot;</li>
-</ul>
-<p><strong>PAUSE指令</strong>：</p>
-<ul>
-<li>CPU识别出这是<strong>自旋等待</strong>，而非实际工作</li>
-<li>在超线程环境下，<strong>优先将执行资源分配给同核心的另一个线程</strong></li>
-<li>提高整体CPU利用率</li>
-</ul>
-<h3 id="4-功耗管理">4. 功耗管理</h3>
-<p><strong>普通指令</strong>：</p>
-<ul>
-<li>CPU持续高速执行，功耗较高</li>
-<li>在自旋等待期间浪费能源</li>
-</ul>
-<p><strong>PAUSE指令</strong>：</p>
-<ul>
-<li>CPU可以降低执行单元的频率或暂停部分单元</li>
-<li>显著降低功耗（特别是在移动设备和服务器上）</li>
-</ul>
-<h3 id="5-实际性能对比">5. 实际性能对比</h3>
-<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 方案A：普通空循环（不推荐）</span></span><br><span class="line"><span class="function"><span class="type">void</span> <span class="title">spin_with_nop</span><span class="params">()</span> </span>&#123;</span><br><span class="line">    <span class="keyword">while</span> (lock.<span class="built_in">load</span>() == LOCKED) &#123;</span><br><span class="line">        <span class="comment">// 空循环或NOP</span></span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="comment">// 方案B：使用PAUSE（推荐）</span></span><br><span class="line"><span class="function"><span class="type">void</span> <span class="title">spin_with_pause</span><span class="params">()</span> </span>&#123;</span><br><span class="line">    <span class="keyword">while</span> (lock.<span class="built_in">load</span>() == LOCKED) &#123;</span><br><span class="line">        _mm_pause();</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
-<p><strong>性能差异</strong>：</p>
-<ul>
-<li><strong>延迟感知</strong>：方案B能更快感知到锁释放（减少内存顺序违规）</li>
-<li><strong>吞吐量</strong>：在超线程环境下，方案B的整体吞吐量更高</li>
-<li><strong>功耗</strong>：方案B功耗显著更低</li>
-<li><strong>单线程延迟</strong>：方案A可能略快（1周期 vs 140周期），但实际应用中差异可忽略</li>
-</ul>
-<h3 id="6-为什么不能简单用空循环？">6. 为什么不能简单用空循环？</h3>
-<p>如果只是简单的空循环：</p>
-<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">for</span> (<span class="keyword">volatile</span> <span class="type">int</span> i = <span class="number">0</span>; i &lt; <span class="number">100</span>; ++i); <span class="comment">// 不推荐</span></span><br></pre></td></tr></table></figure>
-<p>问题：</p>
-<ul>
-<li>❌ 无法解决内存顺序违规</li>
-<li>❌ 无法优化超线程资源分配</li>
-<li>❌ 功耗较高</li>
-<li>❌ CPU无法识别这是自旋等待</li>
-</ul>
-<h3 id="总结">总结</h3>
-<table>
-<thead>
-<tr>
-<th>对比项</th>
-<th>PAUSE指令</th>
-<th>普通指令/NOP</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><strong>执行周期</strong></td>
-<td>~140周期（有意延迟）</td>
-<td>1周期</td>
-</tr>
-<tr>
-<td><strong>内存顺序</strong></td>
-<td>✅ 减少违规</td>
-<td>❌ 可能违规</td>
-</tr>
-<tr>
-<td><strong>超线程优化</strong></td>
-<td>✅ 资源优先分配</td>
-<td>❌ 无优化</td>
-</tr>
-<tr>
-<td><strong>功耗</strong></td>
-<td>✅ 降低</td>
-<td>❌ 正常</td>
-</tr>
-<tr>
-<td><strong>锁感知速度</strong></td>
-<td>✅ 更快</td>
-<td>❌ 可能延迟</td>
-</tr>
-<tr>
-<td><strong>适用场景</strong></td>
-<td>✅ 自旋等待</td>
-<td>❌ 不适合</td>
-</tr>
-</tbody>
-</table>
-<p><strong>结论</strong>：<code>PAUSE</code> 指令虽然执行周期更长，但这是<strong>有意设计</strong>的延迟，用于优化自旋等待的整体性能。在自旋锁场景中，<code>PAUSE</code> 指令带来的收益（减少内存违规、优化资源分配、降低功耗）远大于其执行延迟的成本。</p>
-<h2 id="逻辑核心与执行单元">逻辑核心与执行单元</h2>
-<p>在理解超线程（Hyper-Threading）和PAUSE指令的作用时，需要明确<strong>逻辑核心</strong>和<strong>执行单元</strong>的概念：</p>
-<h3 id="1-物理核心（Physical-Core）">1. 物理核心（Physical Core）</h3>
-<p><strong>物理核心</strong>是CPU中实际存在的、独立的处理单元，包含：</p>
-<ul>
-<li><strong>执行单元</strong>（Execution Units）：ALU（算术逻辑单元）、FPU（浮点单元）、加载/存储单元等</li>
-<li><strong>寄存器文件</strong>（Register File）：通用寄存器、浮点寄存器</li>
-<li><strong>一级缓存</strong>（L1 Cache）：指令缓存（L1I）和数据缓存（L1D）</li>
-<li><strong>分支预测器</strong>（Branch Predictor）</li>
-<li><strong>指令解码器</strong>（Instruction Decoder）</li>
-<li><strong>重排序缓冲区</strong>（Reorder Buffer, ROB）</li>
-</ul>
-<h3 id="2-逻辑核心（Logical-Core）">2. 逻辑核心（Logical Core）</h3>
-<p><strong>逻辑核心</strong>是操作系统看到的&quot;CPU核心&quot;，在超线程技术中：</p>
-<ul>
-<li><strong>一个物理核心</strong>可以对应<strong>两个逻辑核心</strong></li>
-<li>每个逻辑核心有<strong>独立的寄存器文件</strong>和<strong>程序计数器（PC）</strong></li>
-<li>但<strong>共享执行单元</strong>和其他硬件资源</li>
-</ul>
-<p><strong>示例</strong>：</p>
-<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line">物理核心1</span><br><span class="line">├── 逻辑核心0（线程0）</span><br><span class="line">│   ├── 寄存器文件（独立）</span><br><span class="line">│   └── 程序计数器（独立）</span><br><span class="line">├── 逻辑核心1（线程1）</span><br><span class="line">│   ├── 寄存器文件（独立）</span><br><span class="line">│   └── 程序计数器（独立）</span><br><span class="line">└── 共享资源</span><br><span class="line">    ├── 执行单元（ALU、FPU等）</span><br><span class="line">    ├── L1缓存</span><br><span class="line">    ├── 分支预测器</span><br><span class="line">    └── 指令解码器</span><br></pre></td></tr></table></figure>
-<h3 id="3-执行单元（Execution-Units）">3. 执行单元（Execution Units）</h3>
-<p><strong>执行单元</strong>是CPU中实际执行指令的硬件单元，包括：</p>
-<table>
-<thead>
-<tr>
-<th>执行单元类型</th>
-<th>功能</th>
-<th>示例指令</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><strong>ALU</strong>（算术逻辑单元）</td>
-<td>整数运算</td>
-<td><code>ADD</code>, <code>SUB</code>, <code>AND</code>, <code>OR</code></td>
-</tr>
-<tr>
-<td><strong>FPU</strong>（浮点单元）</td>
-<td>浮点运算</td>
-<td><code>FADD</code>, <code>FMUL</code>, <code>FDIV</code></td>
-</tr>
-<tr>
-<td><strong>加载单元</strong>（Load Unit）</td>
-<td>从内存/缓存加载数据</td>
-<td><code>MOV</code>, <code>LOAD</code></td>
-</tr>
-<tr>
-<td><strong>存储单元</strong>（Store Unit）</td>
-<td>将数据写入内存/缓存</td>
-<td><code>STORE</code>, <code>MOV [mem]</code></td>
-</tr>
-<tr>
-<td><strong>分支单元</strong>（Branch Unit）</td>
-<td>处理分支指令</td>
-<td><code>JMP</code>, <code>CALL</code>, <code>RET</code></td>
-</tr>
-<tr>
-<td><strong>SIMD单元</strong></td>
-<td>向量运算</td>
-<td><code>SSE</code>, <code>AVX</code> 指令</td>
-</tr>
-</tbody>
-</table>
-<h3 id="4-超线程的工作原理">4. 超线程的工作原理</h3>
-<p>**超线程（Hyper-Threading）**允许一个物理核心同时运行两个线程：</p>
-<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">时间线示例（单物理核心，双逻辑核心）：</span><br><span class="line"></span><br><span class="line">时钟周期 | 逻辑核心0（线程A）        | 逻辑核心1（线程B）        | 执行单元使用情况</span><br><span class="line">---------|------------------------|------------------------|------------------</span><br><span class="line">1        | ADD指令（使用ALU）      | 等待                    | ALU: 线程A</span><br><span class="line">2        | FPU指令（使用FPU）      | LOAD指令（使用Load）    | FPU: 线程A, Load: 线程B</span><br><span class="line">3        | 等待（指令解码）        | ADD指令（使用ALU）      | ALU: 线程B</span><br><span class="line">4        | STORE指令（使用Store）  | FPU指令（使用FPU）      | Store: 线程A, FPU: 线程B</span><br></pre></td></tr></table></figure>
-<p><strong>关键点</strong>：</p>
-<ul>
-<li>两个逻辑核心<strong>共享执行单元</strong></li>
-<li>当一个线程的指令在等待（如等待内存访问）时，另一个线程可以使用空闲的执行单元</li>
-<li>这提高了<strong>硬件利用率</strong>，但两个线程会<strong>竞争相同的执行资源</strong></li>
-</ul>
-<h3 id="5-为什么PAUSE指令能优化超线程？">5. 为什么PAUSE指令能优化超线程？</h3>
-<p><strong>问题场景</strong>：</p>
-<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 线程A在逻辑核心0上自旋等待</span></span><br><span class="line"><span class="keyword">while</span> (lock.<span class="built_in">load</span>() == LOCKED) &#123;</span><br><span class="line">    <span class="comment">// 空循环 - 持续占用执行单元</span></span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="comment">// 线程B在逻辑核心1上（同一物理核心）执行实际工作</span></span><br><span class="line"><span class="built_in">do_real_work</span>();</span><br></pre></td></tr></table></figure>
-<p><strong>没有PAUSE的问题</strong>：</p>
-<ul>
-<li>线程A的空循环<strong>持续占用ALU等执行单元</strong></li>
-<li>线程B的指令<strong>无法使用这些执行单元</strong></li>
-<li>两个逻辑核心<strong>竞争执行资源</strong>，整体性能下降</li>
-</ul>
-<p><strong>使用PAUSE的优化</strong>：</p>
-<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 线程A在逻辑核心0上自旋等待</span></span><br><span class="line"><span class="keyword">while</span> (lock.<span class="built_in">load</span>() == LOCKED) &#123;</span><br><span class="line">    _mm_pause(); <span class="comment">// 提示CPU这是自旋等待</span></span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="comment">// 线程B在逻辑核心1上执行实际工作</span></span><br><span class="line"><span class="built_in">do_real_work</span>();</span><br></pre></td></tr></table></figure>
-<p><strong>PAUSE的作用</strong>：</p>
-<ul>
-<li>CPU识别出这是<strong>自旋等待</strong>，而非实际工作</li>
-<li><strong>优先将执行单元分配给线程B</strong>（执行实际工作）</li>
-<li>线程A的PAUSE指令执行时，<strong>让出执行资源</strong></li>
-<li>提高整体CPU利用率</li>
-</ul>
-<h3 id="6-执行单元的竞争与调度">6. 执行单元的竞争与调度</h3>
-<p><strong>执行单元调度策略</strong>（简化模型）：</p>
-<table>
-<thead>
-<tr>
-<th>场景</th>
-<th>线程A状态</th>
-<th>线程B状态</th>
-<th>执行单元分配</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><strong>无PAUSE</strong></td>
-<td>自旋（空循环）</td>
-<td>执行工作</td>
-<td>竞争激烈，性能下降</td>
-</tr>
-<tr>
-<td><strong>有PAUSE</strong></td>
-<td>自旋（PAUSE）</td>
-<td>执行工作</td>
-<td>优先分配给线程B</td>
-</tr>
-<tr>
-<td><strong>双工作线程</strong></td>
-<td>执行工作</td>
-<td>执行工作</td>
-<td>公平分配，交替使用</td>
-</tr>
-</tbody>
-</table>
-<p><strong>实际效果</strong>：</p>
-<ul>
-<li>使用PAUSE时，<strong>自旋线程对执行单元的占用减少</strong></li>
-<li>同核心的另一个线程获得<strong>更多执行资源</strong></li>
-<li>整体<strong>吞吐量提升</strong>（特别是在超线程环境下）</li>
-</ul>
-<h3 id="7-物理核心-vs-逻辑核心-vs-执行单元">7. 物理核心 vs 逻辑核心 vs 执行单元</h3>
-<p><strong>层级关系</strong>：</p>
-<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><span class="line">CPU芯片</span><br><span class="line">└── 物理核心1</span><br><span class="line">    ├── 逻辑核心0（操作系统看到的CPU 0）</span><br><span class="line">    │   └── 线程A运行在此</span><br><span class="line">    ├── 逻辑核心1（操作系统看到的CPU 1）</span><br><span class="line">    │   └── 线程B运行在此</span><br><span class="line">    └── 共享执行单元</span><br><span class="line">        ├── ALU（算术逻辑单元）</span><br><span class="line">        ├── FPU（浮点单元）</span><br><span class="line">        ├── Load/Store单元</span><br><span class="line">        └── 其他执行单元</span><br><span class="line"></span><br><span class="line">物理核心2</span><br><span class="line">├── 逻辑核心2（操作系统看到的CPU 2）</span><br><span class="line">├── 逻辑核心3（操作系统看到的CPU 3）</span><br><span class="line">└── 共享执行单元（独立于物理核心1）</span><br></pre></td></tr></table></figure>
-<p><strong>关键区别</strong>：</p>
-<table>
-<thead>
-<tr>
-<th>概念</th>
-<th>数量关系</th>
-<th>独立性</th>
-<th>共享资源</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><strong>物理核心</strong></td>
-<td>1个</td>
-<td>完全独立</td>
-<td>不共享</td>
-</tr>
-<tr>
-<td><strong>逻辑核心</strong></td>
-<td>1-2个/物理核心</td>
-<td>部分独立（寄存器独立）</td>
-<td>共享执行单元</td>
-</tr>
-<tr>
-<td><strong>执行单元</strong></td>
-<td>多个/物理核心</td>
-<td>硬件资源</td>
-<td>被逻辑核心共享</td>
-</tr>
-</tbody>
-</table>
-<h3 id="8-实际应用示例">8. 实际应用示例</h3>
-<p><strong>查看系统核心信息</strong>：</p>
-<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># Linux系统</span></span><br><span class="line">lscpu</span><br><span class="line"><span class="comment"># 输出示例：</span></span><br><span class="line"><span class="comment"># CPU(s):                8          # 逻辑核心数</span></span><br><span class="line"><span class="comment"># Thread(s) per core:    2          # 每个物理核心的逻辑核心数</span></span><br><span class="line"><span class="comment"># Core(s) per socket:    4          # 每个CPU插槽的物理核心数</span></span><br><span class="line"><span class="comment"># Socket(s):             1          # CPU插槽数</span></span><br><span class="line"><span class="comment"># </span></span><br><span class="line"><span class="comment"># 含义：1个物理插槽 × 4个物理核心 × 2个逻辑核心 = 8个逻辑核心</span></span><br></pre></td></tr></table></figure>
-<p><strong>在代码中的体现</strong>：</p>
-<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 操作系统看到8个逻辑核心（CPU 0-7）</span></span><br><span class="line"><span class="function">std::thread <span class="title">t1</span><span class="params">([]() &#123; <span class="comment">/* 运行在CPU 0或1 */</span> &#125;)</span></span>;</span><br><span class="line"><span class="function">std::thread <span class="title">t2</span><span class="params">([]() &#123; <span class="comment">/* 运行在CPU 2或3 */</span> &#125;)</span></span>;</span><br><span class="line"></span><br><span class="line"><span class="comment">// 如果t1和t2运行在同一物理核心的不同逻辑核心上</span></span><br><span class="line"><span class="comment">// 它们会共享执行单元，PAUSE指令能优化资源分配</span></span><br></pre></td></tr></table></figure>
-<h3 id="总结-2">总结</h3>
-<ul>
-<li><strong>逻辑核心</strong>：操作系统看到的CPU核心，每个逻辑核心可以运行一个线程</li>
-<li><strong>执行单元</strong>：实际执行指令的硬件单元（ALU、FPU等），被逻辑核心共享</li>
-<li><strong>超线程</strong>：一个物理核心提供两个逻辑核心，共享执行单元</li>
-<li><strong>PAUSE指令</strong>：让CPU识别自旋等待，优先将执行单元分配给执行实际工作的线程</li>
-</ul>
-<p>理解这些概念有助于理解为什么PAUSE指令在超线程环境下能提高整体性能。</p>
-<h2 id="参考资料">参考资料</h2>
-<ol>
-<li><a target="_blank" rel="noopener" href="https://github.com/uxlfoundation/oneTBB/blob/master/test/common/spin_barrier.h">TBB spin_barrier.h</a></li>
-</ol>
-
-      
-    </div>
-
-    
-    
-    
-      <footer class="post-footer">
-        <div class="post-eof"></div>
-      </footer>
-  </article>
-  
-  
-  
-
 
   
   <nav class="pagination">
@@ -4454,7 +4076,7 @@ PC，落在函数体内）：</p>
       <div class="site-state-item site-state-posts">
           <a href="/blog/archives/">
         
-          <span class="site-state-item-count">151</span>
+          <span class="site-state-item-count">152</span>
           <span class="site-state-item-name">posts</span>
         </a>
       </div>
@@ -4467,7 +4089,7 @@ PC，落在函数体内）：</p>
       <div class="site-state-item site-state-tags">
             <a href="/blog/tags/">
           
-        <span class="site-state-item-count">46</span>
+        <span class="site-state-item-count">48</span>
         <span class="site-state-item-name">tags</span></a>
       </div>
   </nav>

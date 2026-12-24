@@ -188,6 +188,232 @@
   
   
   <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="en, zh_CN">
+    <link itemprop="mainEntityOfPage" href="https://bi-an.github.io/blog/2026/08/11/tech/ic/ic-book/mit-6.004-computation-structures/20-system-level-communication/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/blog/images/avatar.gif">
+      <meta itemprop="name" content="bi-an">
+      <meta itemprop="description" content="">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="江南人物的博客">
+    </span>
+      <header class="post-header">
+        <h2 class="post-title" itemprop="name headline">
+          
+            <a href="/blog/2026/08/11/tech/ic/ic-book/mit-6.004-computation-structures/20-system-level-communication/" class="post-title-link" itemprop="url">MIT 6.004：L20 系统级通信</a>
+        </h2>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">Posted on</span>
+
+              <time title="Created: 2026-08-11 10:20:00" itemprop="dateCreated datePublished" datetime="2026-08-11T10:20:00+00:00">2026-08-11</time>
+            </span>
+              <span class="post-meta-item">
+                <span class="post-meta-item-icon">
+                  <i class="far fa-calendar-check"></i>
+                </span>
+                <span class="post-meta-item-text">Edited on</span>
+                <time title="Modified: 2026-12-24 02:51:07" itemprop="dateModified" datetime="2026-12-24T02:51:07+00:00">2026-12-24</time>
+              </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">In</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/blog/categories/ic/" itemprop="url" rel="index"><span itemprop="name">ic</span></a>
+                </span>
+            </span>
+
+          
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+          <blockquote>
+<p>整理自 MIT OCW <strong>6.004 Computation Structures</strong>（Spring 2017）L20 注解幻灯片。</p>
+<p>源网页：<a target="_blank" rel="noopener" href="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/pages/c20/c20s1/">20.1 Annotated Slides | System-level Communication</a></p>
+<p>讲师：Chris Terman。图片直接引用 OCW 原站链接。</p>
+</blockquote>
+<h1>L20：系统级通信（System-level Communication）</h1>
+<p>本讲从“接口比实现更长久”出发，回顾背板 <strong>bus</strong> 的电气与时序困境（传输线、反射、clock skew），总结网络经验：<strong>单驱动、点对点、差分、时钟恢复（8b/10b）</strong>；再看 PCIe/QPI 等串行链路，并以渐近复杂度比较 ring / mesh / hypercube 等拓扑。</p>
+<h2 id="1-计算机系统中的技术（Computer-System-Technologies）">1. 计算机系统中的技术（Computer System Technologies）</h2>
+<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/45e577ee34a0057221f26fd2927a1b0c_Slide02.png" alt="Computer System Technologies" width="70%"/>
+<p>系统拼合多种技术；各部件有功能与接口规格。设计者按规格集成，不必深究内部实现。技术换代（更小更快更省电）时，<strong>接口不变即可几乎无痛替换</strong>——架构中真正长久的是接口。</p>
+<h2 id="2-接口天长地久（Interfaces-Last-Forever）">2. 接口天长地久（Interfaces Last Forever）</h2>
+<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/f4550335571e98dc1b6c05495017e9e0_Slide03.png" alt="Interfaces Last Forever" width="70%"/>
+<p>长寿接口靠有用抽象：可靠字节流网络、窗口图形、日志文件系统等，屏蔽包/错误恢复/存储阵列细节。晶体管翻倍、网络 1→10 GHz、内存×4 时，不能每次从零重写。</p>
+<p>反例：</p>
+<ul>
+<li><strong>Endianness</strong>：IBM big-endian vs Intel little-endian——本地方便，联网传数值却终身麻烦（“一时方便，终身后悔”）</li>
+<li>早期 IBM PC 扩展总线直接暴露当时 x86 引脚与协议——与特定 CPU 绑定，后续升级痛苦</li>
+</ul>
+<h2 id="3-系统接口与模块化（System-Interfaces-Modularity）">3. 系统接口与模块化（System Interfaces &amp; Modularity）</h2>
+<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/73bceda39323f678815af8ad225d3655_Slide04.png" alt="System Interfaces and Modularity" width="70%"/>
+<p>演进：机柜间 ad-hoc 线缆 → 背板插板模块化（厂商互不兼容）→ 标准化背板促进竞争 → 性能再涨，背板带宽不够 → 又回到专用通道林立。工程现实最终推向 <strong>通用单向点对点</strong> 通道；异步点对点大体取代早期同步多信号总线。系统级通信多为线传，速率从 kHz 到 GHz 带来新电气问题。</p>
+<h2 id="4-总线、互连，然后呢？（Buses-Interconnect-So…-）">4. 总线、互连，然后呢？（Buses, Interconnect, So…?）</h2>
+<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/e486b6055e1054fd63f632b56d1bbfbc_Slide05.png" alt="Buses Interconnect" width="70%"/>
+<p>电路理论里导线是<strong>等势节点</strong>：电压处处相同、变化瞬时传到各端，距离被抽象掉。当电压变化速率相对电磁波渡越时间不再“慢”时，该模型失效。Heaviside 的电报方程早已说明信号沿导线有限速传播——高速下导线是 <strong>transmission line</strong>，长度与传播必须计入。</p>
+<h2 id="5-真实导线的电气模型（Electrical-Model-for-Real-Wires）">5. 真实导线的电气模型（Electrical Model for Real Wires）</h2>
+<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/ae1a13d3a3a915246744e406718b9346_Slide06.png" alt="Electrical Model for Real Wires" width="70%"/>
+<p>无穷小段模型参数：<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi></mrow><annotation encoding="application/x-tex">R</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span></span></span></span>（电阻）、<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>L</mi></mrow><annotation encoding="application/x-tex">L</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord mathnormal">L</span></span></span></span>（自感）、<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi></mrow><annotation encoding="application/x-tex">C</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span></span></span></span>（对参考的电容）、<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>G</mi></mrow><annotation encoding="application/x-tex">G</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord mathnormal">G</span></span></span></span>（绝缘泄漏）。高速、芯片/板级距离下近似<strong>无损</strong>传输线，特征阻抗 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Z</mi><mn>0</mn></msub></mrow><annotation encoding="application/x-tex">Z_0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0715em;">Z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0715em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>，波速 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>∼</mo><mn>1</mn><mi mathvariant="normal">/</mi><msqrt><mrow><mi>L</mi><mi>C</mi></mrow></msqrt></mrow><annotation encoding="application/x-tex">\sim 1/\sqrt{LC}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.3669em;"></span><span class="mrel">∼</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1.1767em;vertical-align:-0.25em;"></span><span class="mord">1/</span><span class="mord sqrt"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.9267em;"><span class="svg-align" style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord" style="padding-left:0.833em;"><span class="mord mathnormal">L</span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span></span></span><span style="top:-2.8867em;"><span class="pstrut" style="height:3em;"></span><span class="hide-tail" style="min-width:0.853em;height:1.08em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="1.08em" viewBox="0 0 400000 1080" preserveAspectRatio="xMinYMin slice"><path d="M95,702
+c-2.7,0,-7.17,-2.7,-13.5,-8c-5.8,-5.3,-9.5,-10,-9.5,-14
+c0,-2,0.3,-3.3,1,-4c1.3,-2.7,23.83,-20.7,67.5,-54
+c44.2,-33.3,65.8,-50.3,66.5,-51c1.3,-1.3,3,-2,5,-2c4.7,0,8.7,3.3,12,10
+s173,378,173,378c0.7,0,35.3,-71,104,-213c68.7,-142,137.5,-285,206.5,-429
+c69,-144,104.5,-217.7,106.5,-221
+l0 -0
+c5.3,-9.3,12,-14,20,-14
+H400000v40H845.2724
+s-225.272,467,-225.272,467s-235,486,-235,486c-2.7,4.7,-9,7,-19,7
+c-6,0,-10,-1,-12,-3s-194,-422,-194,-422s-65,47,-65,47z
+M834 80h400000v40h-400000z"/></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.1133em;"><span></span></span></span></span></span></span></span></span>。PCB 约 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Z</mi><mn>0</mn></msub><mo>∼</mo><mn>50</mn><mtext> </mtext><mi mathvariant="normal">Ω</mi></mrow><annotation encoding="application/x-tex">Z_0\sim 50\,\Omega</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0715em;">Z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0715em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∼</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord">50</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">Ω</span></span></span></span>，传播约 18 cm/ns。</p>
+<p>电压阶跃沿导线传播；末端若不吸收能量会<strong>反射回波</strong>。需用匹配 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Z</mi><mn>0</mn></msub></mrow><annotation encoding="application/x-tex">Z_0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0715em;">Z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0715em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 的电阻端接；双向传播则两端都要端接。</p>
+<h2 id="6-现实后果（Real-world-Consequences）">6. 现实后果（Real-world Consequences）</h2>
+<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/5d9b7f957c5df0b7996cd71b1453c903_Slide07.png" alt="Real-world Consequences" width="70%"/>
+<p>残留能量会污染后续传输。通用药方是<strong>给更多时间稳定</strong>——高性能系统不可接受，故须减小储能效应：端接不准→反射；阻抗不连续→处处小回波；容性负载限制翻转速率→runt pulse；LC <strong>ringing</strong> 需等阻尼到合法电平。精心设计布线与驱动可把性能损失压到最低。</p>
+<h2 id="7-空间与时间约束（Space-Time-Constraints）">7. 空间与时间约束（Space &amp; Time Constraints）</h2>
+<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/8f328b683a0f6538ea7a4d4f7188d776_Slide08.png" alt="Space and Time Constraints" width="70%"/>
+<p>信息沿时间保持 → <strong>storage</strong>；送到另一部件 → <strong>communication</strong>。通信耗时，时序预算必须计入：传播速度上限、部件间距、翻转过快引发的效应。时序模型要显式包含 <strong>wire delay</strong>。</p>
+<h2 id="8-门、线与延迟（Gates-Wires-Delays）">8. 门、线与延迟（Gates, Wires, &amp; Delays）</h2>
+<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/f91fd6bf986fb060d2a17fd387c14f31_Slide09.png" alt="Gates Wires and Delays" width="70%"/>
+<p>早期模型给门固定 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>t</mi><mrow><mi mathvariant="normal">P</mi><mi mathvariant="normal">D</mi></mrow></msub></mrow><annotation encoding="application/x-tex">t_{\mathrm{PD}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.7651em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">PD</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>；实际输出延迟<strong>依赖负载</strong>。Jade 会按负载算有效传播延迟。减负载或加 <strong>buffer</strong> 驱动重载可加速。优化时常追踪重载慢线。以下转向系统级互连设计。</p>
+<h2 id="9-接口标准：背板总线（Interface-Standard-Backplane-Bus）">9. 接口标准：背板总线（Interface Standard: Backplane Bus）</h2>
+<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/3b5d7d1509610565c9da79485c47311b_Slide10.png" alt="Backplane Bus" width="70%"/>
+<p>可扩展性经典做法：主板插槽连接附加卡。信号含电源、时钟，以及：</p>
+<ul>
+<li><strong>地址线</strong>：选端点（内存、控制寄存器等）</li>
+<li><strong>数据线</strong>：传数据（早期常多比特并行）</li>
+<li><strong>控制线</strong>：事务起止与应答</li>
+</ul>
+<p>多槽可并联同一组线，靠地址区分目标。合称 <strong>system bus</strong>——按既定协议传数据的一组线。</p>
+<h2 id="10-并行总线事务（A-Parallel-Bus-Transaction）">10. 并行总线事务（A Parallel Bus Transaction）</h2>
+<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/547404e26fe0a3f8c0a45210f6b73048_Slide11.png" alt="A Parallel Bus Transaction" width="70%"/>
+<p>CLK 的 assertion 边沿放信号、sample 边沿采样；周期须够传播并稳定。发起者 <strong>bus master</strong>“拥有”总线（可转移所有权）；指明操作、地址、写数据。<strong>Slave</strong> 在 sample 边沿认地址后执行，完成时用控制线应答，可读回数据。无响应时总线逻辑可超时报错。事务率不太高（如 &lt;50 MHz）时此架构很实用。</p>
+<h2 id="11-总线线即传输线（Bus-Lines-as-Transmission-Lines）">11. 总线线即传输线（Bus Lines as Transmission Lines）</h2>
+<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/cd84c313e3e6481efb00c866f5061eb2_Slide12.png" alt="Bus Lines as Transmission Lines" width="70%"/>
+<p>提速后问题放大：周期太短，主设备驱动→长总线传播→各接收端建立时间不够；<strong>clock skew</strong> 导致一卡新周期开驱动、另一卡仍在驱动 → 冲突噪声；连接器阻抗不连续产生多路小反射——像在大峡谷里喊话，回声淹没内容。总线最终留给低速，高速另寻他法。</p>
+<h2 id="12-与此同时，箱外……（Meanwhile-Outside-the-Box…）">12. 与此同时，箱外……（Meanwhile, Outside the Box…）</h2>
+<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/485c413a18de64d9b511a168f74f5008_Slide13.png" alt="Meanwhile Outside the Box" width="70%"/>
+<p>网络连接米级距离：比特组成带目的地址与校验的 <strong>packet</strong>，可请求重传。协议栈分层：物理层收发包并检错；网络层寻址路由；传输层提供可靠字节流与 <strong>flow control</strong>。关键思想：在 “best effort” 包网上堆可靠通道——上层可恢复下层错误，比每层 100% 可靠更便宜稳健。</p>
+<h2 id="13-经验：单驱动、点对点（Lessons-learned-Single-driver-point-to-point）">13. 经验：单驱动、点对点（Lessons learned: Single driver; point-to-point）</h2>
+<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/30dd6dee964db2fc6a3ff3fe61c70d3f_Slide14.png" alt="Single driver point-to-point" width="70%"/>
+<p>共享线上多驱动/多接收电气问题多；减速能缓解但高性能不许。网络经验：<strong>point-to-point</strong>（单驱动↔单接收）最快最干净。<strong>差分信号</strong>测两线电压差，共模噪声抵消——几乎所有高速链路都用。</p>
+<h2 id="14-经验：时钟恢复（Lessons-learned-Clock-recovery）">14. 经验：时钟恢复（Lessons learned: Clock recovery）</h2>
+<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/aae7afc6203cf297aa4711386ff93fd4_Slide15.png" alt="Clock recovery" width="70%"/>
+<p>不必另送时钟：接收端用跳变推断部分边沿，再以标称周期 + <strong>PLL</strong> 生成本地时钟。包前加 <strong>training sequence</strong>；特殊分隔序列标数据起点。为保足够跳变，常用 <strong>8b/10b</strong>（8 消息比特→10 传输比特，保证至多每 6 bit 时间有跳变）。真正只需一路比特流即可同时恢复时钟与数据。</p>
+<h2 id="15-串行点对点通信（Serial-Point-to-point-Communications）">15. 串行点对点通信（Serial, Point-to-point Communications）</h2>
+<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/fa2493bc98a3f94ccd5bf2c4a85356c4_Slide16.png" alt="Serial Point-to-point" width="70%"/>
+<p>局域网从共享介质变为点对点（如 BaseT 收发各一对差分线），经交换机/路由器多跳转发。系统内互连同理：点对点 + 交换路由。各链路独立，多链路可并行提供大带宽；交换机少量缓冲处理短暂争用。</p>
+<h2 id="16-改进总线（Improving-on-the-Bus）">16. 改进总线（Improving on the Bus）</h2>
+<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/db70c975f5486a29c04f761fcad5089a_Slide17.png" alt="Improving on the Bus" width="70%"/>
+<p>串行点对点取代并行总线：无共享、无 clock skew、电气环境可控 → GHz 级。要更高吞吐可<strong>多 lane 并行</strong>，用逻辑重组分包。扩展卡仍插主板，但接到的是点对点链路而非并行总线。</p>
+<h2 id="17-当今计算机中的通信（Communications-in-Today’s-Computers）">17. 当今计算机中的通信（Communications in Today’s Computers）</h2>
+<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/30c09568fb25eed78047bf8e4799fd03_Slide18.png" alt="Communications in Today Computers" width="70%"/>
+<p>例：Intel Core i7 系——CPU 直连内存求带宽；其余经 <strong>QPI</strong>（每向 20 路差分，可达每向每秒 64 亿次 20-bit 传输）。USB、PCIe、网口、SATA、音频等亦为串行链路。有了足够强的通用互连，何必堆一堆专用通道——有如魔戒“一戒御众”。</p>
+<h2 id="18-串行链路例：PCI-Express（Example-serial-link-PCI-Express-PCIe-）">18. 串行链路例：PCI Express（Example serial link: PCI Express (PCIe)）</h2>
+<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/4af1b80e2a5679eb8fd71a7d3a59c9c2_Slide19.png" alt="PCI Express" width="70%"/>
+<p>PCIe Gen2 单 <strong>lane</strong>：5 Gb/s，LVDS，约 100 Ω 特征阻抗。物理层：训练序列 + 起止定界 + 载荷；链路层用序号与 CRC 检丢包并重传、做流控；事务层重组多 lane、按头识别接收方。8 lane 可达约 4 GB/s，够显卡等高性能外设。主板通信已从并行总线转向少量串行点对点——更快、更可靠、更省电、更紧凑。</p>
+<h2 id="19-通信拓扑（Communication-Topologies）">19. 通信拓扑（Communication Topologies）</h2>
+<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/054e50bf15e14e06a02ffcd0b08f6a72_Slide20.png" alt="Communication Topologies" width="70%"/>
+<p>连接 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span></span></span></span> 个需互发消息的部件（如多核）。约定：每点对点链路代价 1、传一跳时间 1、链路可并行。渐近看吞吐、最坏延迟、硬件代价。</p>
+<ul>
+<li><strong>总线</strong>：吞吐 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span>，延迟 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span>，代价 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></li>
+<li><strong>Ring</strong>：吞吐/代价 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span>，最坏延迟 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span>——适合流水线或延迟不敏感场景</li>
+</ul>
+<h2 id="20-二次代价拓扑（Quadratic-cost-Topologies）">20. 二次代价拓扑（Quadratic-cost Topologies）</h2>
+<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/abf1f2bce6f5671439c836a6509b8d19_Slide21.png" alt="Quadratic-cost Topologies" width="70%"/>
+<ul>
+<li><strong>完全图</strong>：链路 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><msup><mi>N</mi><mn>2</mn></msup><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(N^2)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span> → 吞吐与代价 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><msup><mi>N</mi><mn>2</mn></msup><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(N^2)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span>，延迟 1</li>
+<li><strong>Crossbar</strong>：每时隙每行/列一条消息，吞吐 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span>、延迟 1，开关数 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>N</mi><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">N^2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8141em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span></span></span></span> → 代价仍 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><msup><mi>N</mi><mn>2</mn></msup><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(N^2)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span></li>
+</ul>
+<h2 id="21-网格拓扑（Mesh-Topologies）">21. 网格拓扑（Mesh Topologies）</h2>
+<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/7cc9ecd1103469f2cf4a1f71e8f1c553_Slide22.png" alt="Mesh Topologies" width="70%"/>
+<p>2D/3D mesh：每节点连固定邻居 → 链路数 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>∝</mo><mi>N</mi></mrow><annotation encoding="application/x-tex">\propto N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.4306em;"></span><span class="mrel">∝</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span></span></span></span>，吞吐与代价 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span>。最坏延迟：2D 为 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><msqrt><mi>n</mi></msqrt><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(\sqrt{n})</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1.0503em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord sqrt"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8003em;"><span class="svg-align" style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord" style="padding-left:0.833em;"><span class="mord mathnormal">n</span></span></span><span style="top:-2.7603em;"><span class="pstrut" style="height:3em;"></span><span class="hide-tail" style="min-width:0.853em;height:1.08em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="1.08em" viewBox="0 0 400000 1080" preserveAspectRatio="xMinYMin slice"><path d="M95,702
+c-2.7,0,-7.17,-2.7,-13.5,-8c-5.8,-5.3,-9.5,-10,-9.5,-14
+c0,-2,0.3,-3.3,1,-4c1.3,-2.7,23.83,-20.7,67.5,-54
+c44.2,-33.3,65.8,-50.3,66.5,-51c1.3,-1.3,3,-2,5,-2c4.7,0,8.7,3.3,12,10
+s173,378,173,378c0.7,0,35.3,-71,104,-213c68.7,-142,137.5,-285,206.5,-429
+c69,-144,104.5,-217.7,106.5,-221
+l0 -0
+c5.3,-9.3,12,-14,20,-14
+H400000v40H845.2724
+s-225.272,467,-225.272,467s-235,486,-235,486c-2.7,4.7,-9,7,-19,7
+c-6,0,-10,-1,-12,-3s-194,-422,-194,-422s-65,47,-65,47z
+M834 80h400000v40h-400000z"/></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2397em;"><span></span></span></span></span></span><span class="mclose">)</span></span></span></span>，3D 为 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mroot><mi>n</mi><mn>3</mn></mroot><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(\sqrt[3]{n})</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1.0503em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord sqrt"><span class="katex-root"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.6586em;"><span style="top:-2.8363em;"><span class="pstrut" style="height:2.5em;"></span><span class="katex-sizing reset-size6 size1 mtight"><span class="mord mtight"><span class="mord mtight">3</span></span></span></span></span></span></span></span><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8003em;"><span class="svg-align" style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord" style="padding-left:0.833em;"><span class="mord mathnormal">n</span></span></span><span style="top:-2.7603em;"><span class="pstrut" style="height:3em;"></span><span class="hide-tail" style="min-width:0.853em;height:1.08em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="1.08em" viewBox="0 0 400000 1080" preserveAspectRatio="xMinYMin slice"><path d="M95,702
+c-2.7,0,-7.17,-2.7,-13.5,-8c-5.8,-5.3,-9.5,-10,-9.5,-14
+c0,-2,0.3,-3.3,1,-4c1.3,-2.7,23.83,-20.7,67.5,-54
+c44.2,-33.3,65.8,-50.3,66.5,-51c1.3,-1.3,3,-2,5,-2c4.7,0,8.7,3.3,12,10
+s173,378,173,378c0.7,0,35.3,-71,104,-213c68.7,-142,137.5,-285,206.5,-429
+c69,-144,104.5,-217.7,106.5,-221
+l0 -0
+c5.3,-9.3,12,-14,20,-14
+H400000v40H845.2724
+s-225.272,467,-225.272,467s-235,486,-235,486c-2.7,4.7,-9,7,-19,7
+c-6,0,-10,-1,-12,-3s-194,-422,-194,-422s-65,47,-65,47z
+M834 80h400000v40h-400000z"/></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2397em;"><span></span></span></span></span></span><span class="mclose">)</span></span></span></span>。布局规整、每节点硬件常量、延迟适中 → 实验多核常用 2D 四邻接 mesh。</p>
+<h2 id="22-对数延迟网络（Logarithmic-latency-Networks）">22. 对数延迟网络（Logarithmic-latency Networks）</h2>
+<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/259c477b7c50dddd21cbfcfbc2b79b50_Slide23.png" alt="Logarithmic-latency Networks" width="70%"/>
+<p><strong>Hypercube</strong>、<strong>tree</strong> 提供对数级延迟。CM-1 Connection Machine 用超立方连接多达 65536 个简单处理器（各连 16 邻）；后期改树，且靠近根的链路容量更大。</p>
+<h2 id="23-通信技术：延迟（Communication-Technologies-Latency）">23. 通信技术：延迟（Communication Technologies: Latency）</h2>
+<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/03892845f4ee4af09a7019f31d899a56_Slide24.png" alt="Communication Technologies Latency" width="70%"/>
+<p>三维世界中部件最坏距离下界 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mroot><mi>N</mi><mn>3</mn></mroot><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(\sqrt[3]{N})</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1.1767em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord sqrt"><span class="katex-root"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8102em;"><span style="top:-2.988em;"><span class="pstrut" style="height:2.5em;"></span><span class="katex-sizing reset-size6 size1 mtight"><span class="mord mtight"><span class="mord mtight">3</span></span></span></span></span></span></span></span><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.9267em;"><span class="svg-align" style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord" style="padding-left:0.833em;"><span class="mord mathnormal" style="margin-right:0.109em;">N</span></span></span><span style="top:-2.8867em;"><span class="pstrut" style="height:3em;"></span><span class="hide-tail" style="min-width:0.853em;height:1.08em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="1.08em" viewBox="0 0 400000 1080" preserveAspectRatio="xMinYMin slice"><path d="M95,702
+c-2.7,0,-7.17,-2.7,-13.5,-8c-5.8,-5.3,-9.5,-10,-9.5,-14
+c0,-2,0.3,-3.3,1,-4c1.3,-2.7,23.83,-20.7,67.5,-54
+c44.2,-33.3,65.8,-50.3,66.5,-51c1.3,-1.3,3,-2,5,-2c4.7,0,8.7,3.3,12,10
+s173,378,173,378c0.7,0,35.3,-71,104,-213c68.7,-142,137.5,-285,206.5,-429
+c69,-144,104.5,-217.7,106.5,-221
+l0 -0
+c5.3,-9.3,12,-14,20,-14
+H400000v40H845.2724
+s-225.272,467,-225.272,467s-235,486,-235,486c-2.7,4.7,-9,7,-19,7
+c-6,0,-10,-1,-12,-3s-194,-422,-194,-422s-65,47,-65,47z
+M834 80h400000v40h-400000z"/></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.1133em;"><span></span></span></span></span></span><span class="mclose">)</span></span></span></span>，平面布局 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><msqrt><mi>N</mi></msqrt><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(\sqrt{N})</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1.1767em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord sqrt"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.9267em;"><span class="svg-align" style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord" style="padding-left:0.833em;"><span class="mord mathnormal" style="margin-right:0.109em;">N</span></span></span><span style="top:-2.8867em;"><span class="pstrut" style="height:3em;"></span><span class="hide-tail" style="min-width:0.853em;height:1.08em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="1.08em" viewBox="0 0 400000 1080" preserveAspectRatio="xMinYMin slice"><path d="M95,702
+c-2.7,0,-7.17,-2.7,-13.5,-8c-5.8,-5.3,-9.5,-10,-9.5,-14
+c0,-2,0.3,-3.3,1,-4c1.3,-2.7,23.83,-20.7,67.5,-54
+c44.2,-33.3,65.8,-50.3,66.5,-51c1.3,-1.3,3,-2,5,-2c4.7,0,8.7,3.3,12,10
+s173,378,173,378c0.7,0,35.3,-71,104,-213c68.7,-142,137.5,-285,206.5,-429
+c69,-144,104.5,-217.7,106.5,-221
+l0 -0
+c5.3,-9.3,12,-14,20,-14
+H400000v40H845.2724
+s-225.272,467,-225.272,467s-235,486,-235,486c-2.7,4.7,-9,7,-19,7
+c-6,0,-10,-1,-12,-3s-194,-422,-194,-422s-65,47,-65,47z
+M834 80h400000v40h-400000z"/></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.1133em;"><span></span></span></span></span></span><span class="mclose">)</span></span></span></span>——延迟应反映物理距离。总线/crossbar 上 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span></span></span></span> 个连接的容性负载也抬高下界。<strong>Mesh</strong> 随 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span></span></span></span> 增长不必强行加长线，对连接上千处理器的高容量片上网络很有吸引力。</p>
+<h2 id="24-通信的未来（Communications-Futures）">24. 通信的未来（Communications Futures）</h2>
+<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/00c2729745ea1783c3b84e55f56e8663_Slide25.png" alt="Communications Futures" width="70%"/>
+<p>总结：点对点已成系统级主流；超高带宽内存通道仍用多信号并行但工程极谨慎。无线连接移动设备，并研究自动发现附近外设。多核将有数十到数百核，片上网络拓扑（高带宽 + 低延迟）仍是活跃研究——未来十年对片上网络工程师很有戏。</p>
+
+      
+    </div>
+
+    
+    
+    
+      <footer class="post-footer">
+        <div class="post-eof"></div>
+      </footer>
+  </article>
+  
+  
+  
+
+      
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="en, zh_CN">
     <link itemprop="mainEntityOfPage" href="https://bi-an.github.io/blog/2026/08/11/tech/ic/ic-book/mit-6.004-computation-structures/19-concurrency-and-synchronization/">
 
     <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
@@ -219,7 +445,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-24 02:49:31" itemprop="dateModified" datetime="2026-12-24T02:49:31+00:00">2026-12-24</time>
+                <time title="Modified: 2026-12-24 02:51:07" itemprop="dateModified" datetime="2026-12-24T02:51:07+00:00">2026-12-24</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -405,7 +631,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-24 02:49:31" itemprop="dateModified" datetime="2026-12-24T02:49:31+00:00">2026-12-24</time>
+                <time title="Modified: 2026-12-24 02:51:07" itemprop="dateModified" datetime="2026-12-24T02:51:07+00:00">2026-12-24</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -606,7 +832,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-24 02:49:31" itemprop="dateModified" datetime="2026-12-24T02:49:31+00:00">2026-12-24</time>
+                <time title="Modified: 2026-12-24 02:51:07" itemprop="dateModified" datetime="2026-12-24T02:51:07+00:00">2026-12-24</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -780,7 +1006,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-24 02:49:31" itemprop="dateModified" datetime="2026-12-24T02:49:31+00:00">2026-12-24</time>
+                <time title="Modified: 2026-12-24 02:51:07" itemprop="dateModified" datetime="2026-12-24T02:51:07+00:00">2026-12-24</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -982,7 +1208,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-24 02:49:31" itemprop="dateModified" datetime="2026-12-24T02:49:31+00:00">2026-12-24</time>
+                <time title="Modified: 2026-12-24 02:51:07" itemprop="dateModified" datetime="2026-12-24T02:51:07+00:00">2026-12-24</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -1246,7 +1472,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-24 02:49:31" itemprop="dateModified" datetime="2026-12-24T02:49:31+00:00">2026-12-24</time>
+                <time title="Modified: 2026-12-24 02:51:07" itemprop="dateModified" datetime="2026-12-24T02:51:07+00:00">2026-12-24</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -1489,7 +1715,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-24 02:49:31" itemprop="dateModified" datetime="2026-12-24T02:49:31+00:00">2026-12-24</time>
+                <time title="Modified: 2026-12-24 02:51:07" itemprop="dateModified" datetime="2026-12-24T02:51:07+00:00">2026-12-24</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -1667,7 +1893,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-24 02:49:31" itemprop="dateModified" datetime="2026-12-24T02:49:31+00:00">2026-12-24</time>
+                <time title="Modified: 2026-12-24 02:51:07" itemprop="dateModified" datetime="2026-12-24T02:51:07+00:00">2026-12-24</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -1866,7 +2092,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-24 02:49:31" itemprop="dateModified" datetime="2026-12-24T02:49:31+00:00">2026-12-24</time>
+                <time title="Modified: 2026-12-24 02:51:07" itemprop="dateModified" datetime="2026-12-24T02:51:07+00:00">2026-12-24</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -2066,180 +2292,6 @@
   
   
 
-      
-  
-  
-  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="en, zh_CN">
-    <link itemprop="mainEntityOfPage" href="https://bi-an.github.io/blog/2026/08/11/tech/ic/ic-book/mit-6.004-computation-structures/10-assembly-language-models-of-computation/">
-
-    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
-      <meta itemprop="image" content="/blog/images/avatar.gif">
-      <meta itemprop="name" content="bi-an">
-      <meta itemprop="description" content="">
-    </span>
-
-    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
-      <meta itemprop="name" content="江南人物的博客">
-    </span>
-      <header class="post-header">
-        <h2 class="post-title" itemprop="name headline">
-          
-            <a href="/blog/2026/08/11/tech/ic/ic-book/mit-6.004-computation-structures/10-assembly-language-models-of-computation/" class="post-title-link" itemprop="url">MIT 6.004：L10 汇编语言与计算模型</a>
-        </h2>
-
-        <div class="post-meta">
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-calendar"></i>
-              </span>
-              <span class="post-meta-item-text">Posted on</span>
-
-              <time title="Created: 2026-08-11 10:10:00" itemprop="dateCreated datePublished" datetime="2026-08-11T10:10:00+00:00">2026-08-11</time>
-            </span>
-              <span class="post-meta-item">
-                <span class="post-meta-item-icon">
-                  <i class="far fa-calendar-check"></i>
-                </span>
-                <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-24 02:49:31" itemprop="dateModified" datetime="2026-12-24T02:49:31+00:00">2026-12-24</time>
-              </span>
-            <span class="post-meta-item">
-              <span class="post-meta-item-icon">
-                <i class="far fa-folder"></i>
-              </span>
-              <span class="post-meta-item-text">In</span>
-                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
-                  <a href="/blog/categories/ic/" itemprop="url" rel="index"><span itemprop="name">ic</span></a>
-                </span>
-            </span>
-
-          
-
-        </div>
-      </header>
-
-    
-    
-    
-    <div class="post-body" itemprop="articleBody">
-
-      
-          <blockquote>
-<p>整理自 MIT OCW <strong>6.004 Computation Structures</strong>（Spring 2017）L10 注解幻灯片。</p>
-<p>源网页：<a target="_blank" rel="noopener" href="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/pages/c10/c10s1/">10.1 Annotated Slides | Assembly Language, Models of Computation</a></p>
-<p>讲师：Chris Terman。图片直接引用 OCW 原站链接。</p>
-</blockquote>
-<h1>L10：汇编语言与计算模型（Assembly Language, Models of Computation）</h1>
-<p>本讲介绍 Beta 的 <strong>UASM</strong> 汇编（符号、标号、宏、伪指令），再上升到计算模型：FSM 局限、图灵机、Church 论题、通用机与不可计算性（停机问题），说明 Beta ISA 的图灵完备性。</p>
-<h2 id="1-Beta-ISA-回顾（Beta-ISA-Summary）">1. Beta ISA 回顾（Beta ISA Summary）</h2>
-<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/9e9d921dc3a0f185b7cec60c0d37525a_Slide02.png" alt="Beta ISA Summary" width="70%"/>
-<p>回顾：32 个通用寄存器 + PC；主存最多 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>32</mn></msup></mrow><annotation encoding="application/x-tex">2^{32}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8141em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">32</span></span></span></span></span></span></span></span></span></span></span></span> 字节（<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>30</mn></msup></mrow><annotation encoding="application/x-tex">2^{30}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8141em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">30</span></span></span></span></span></span></span></span></span></span></span></span> 个 32 bit 字），指令与数据同存。指令 32 bit：6 bit OPCODE，5 bit Ra/Rb/Rc；两种格式（三寄存器 / 两寄存器+16 bit 常数）。三类：ALU、Load/Store、分支与跳转。</p>
-<h2 id="2-编程语言（Programming-Languages）">2. 编程语言（Programming Languages）</h2>
-<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/c0a9e5b7818c1d14c9a1f7e305eeb81d_Slide03.png" alt="Programming Languages" width="70%"/>
-<p>手写二进制编码不现实 → <strong>汇编</strong>用符号写 opcode 与操作数；仍需管寄存器与指令序列。<strong>高级语言</strong>再升一层：变量与数学运算。本讲 UASM；下讲 C→汇编。还可再叠解释器（如 C 实现 Python）——选合适语言表达，经多层翻译落到 Beta 指令。</p>
-<h2 id="3-汇编语言（Assembly-Language）">3. 汇编语言（Assembly Language）</h2>
-<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/803258193101fa7ce91495c7d30f09b0_Slide04.png" alt="Assembly Language" width="70%"/>
-<p><strong>汇编器</strong>读文本 → 产出初始化主存的 32 bit 字数组。BSim 内建 <strong>UASM</strong>：实质是花哨计算器——求值算术表达式得字节，依次填入字节数组。支持符号/标号命名值与地址，宏封装指令/数据的字段拼装。</p>
-<h2 id="4-UASM-源文件例子（Example-UASM-Source-File）">4. UASM 源文件例子（Example UASM Source File）</h2>
-<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/eccce1b7cf0085d41432db93e6f56524_Slide05.png" alt="Example UASM Source File" width="70%"/>
-<p>通常一行一条语句。注释：<code>//</code> 至行末，或 <code>/* … */</code> 跨行。</p>
-<ul>
-<li><strong>符号（symbol）</strong>：常量的名字，如 <code>N=12</code>；改一处即可。R0–R31 预定义为 0–31，便于区分寄存器与立即数</li>
-<li><strong>标号（label）</strong>：某内存地址的名字（如下文 <code>loop</code>）</li>
-</ul>
-<h2 id="5-如何汇编？（How-Does-It-Get-Assembled-）">5. 如何汇编？（How Does It Get Assembled?）</h2>
-<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/098b9b899d278695ac1f1632d6cde100_Slide06.png" alt="How Does It Get Assembled" width="70%"/>
-<p>维护<strong>符号表</strong>（初含寄存器符号）。逐行：定义符号/标号、展开宏、求值写字节。例：<code>N=12</code> 入表；<code>ADDC(r31,N,r1)</code> 展开为地址 0 的 32 bit 字；<code>loop:</code> 记下当前地址后展开 MUL。</p>
-<p><strong>两遍扫描</strong>：第一遍收齐符号/标号；第二遍生成二进制 → 支持前向引用（如向前分支）。</p>
-<h2 id="6-寄存器是预定义符号（Registers-Are-Predefined-Symbols）">6. 寄存器是预定义符号（Registers Are Predefined Symbols）</h2>
-<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/c34de41b21bc8ff905a222d5e7cd4a0f_Slide07.png" alt="Registers Are Predefined Symbols" width="70%"/>
-<p>寄存器无魔法：只是 0–31 的符号。<code>ADDC(r31,N,r1)</code> 实际变成 <code>ADDC(31,12,1)</code>。若把寄存器符号用在期望立即数处（或反之），UASM 仍按数值解释——<strong>操作数含义由 opcode 宏决定，不由写法直觉决定</strong>，写汇编须清醒。</p>
-<h2 id="7-标号与偏移（Labels-and-Offsets）">7. 标号与偏移（Labels and Offsets）</h2>
-<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/ae8ce5295a2799e81f3a5866ea4ee9f3_Slide08.png" alt="Labels and Offsets" width="70%"/>
-<p>分支用相对<strong>下一条指令</strong>的字偏移（<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">-1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">−</span><span class="mord">1</span></span></span></span> 指向分支自身）。宏内嵌偏移公式：程序员写目标标号，UASM 算 16 bit 补码。例：BNE 回跳 3 条 → 偏移 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>−</mo><mn>3</mn></mrow><annotation encoding="application/x-tex">-3</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">−</span><span class="mord">3</span></span></span></span>。</p>
-<h2 id="8-强大的宏指令（Mighty-Macroinstructions）">8. 强大的宏指令（Mighty Macroinstructions）</h2>
-<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/2f7b5a04d7c97e3d25610f5dbc905867_Slide09.png" alt="Mighty Macroinstructions" width="70%"/>
-<p>宏：参数替换后当原文再处理，可嵌套。<code>WORD</code>/<code>LONG</code> 把值拆成 2/4 字节。Beta 为 <strong>little-endian</strong>：最低有效字节在最低地址（如 <code>0xDEADBEEF</code> 在 <code>0x100</code> 处先存 <code>0xEF</code>）。亦有 big-endian；跨 ISA 传多字节值常需转换。名称源自《格列佛游记》大小端之争。</p>
-<h2 id="9-指令的汇编（Assembly-of-Instructions）">9. 指令的汇编（Assembly of Instructions）</h2>
-<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/05d247e1135be2a33849801c6b34b8a0_Slide10.png" alt="Assembly of Instructions" width="70%"/>
-<p>辅助宏 <code>BETAOP</code>：三寄存器格式；<code>.align 4</code> 保证字对齐；<code>LONG</code> 拼字段：各域 <code>%</code> 截断再 <code>&lt;&lt;</code> 到位。<code>BETAOPC</code> 处理含 16 bit 常数的格式。例：ADDC 把 opcode <code>0x30</code>、RA、常数、Rc 移位或运算拼成一字——“assemble” 字面义。</p>
-<h2 id="10-汇编例子（Example-Assembly）">10. 汇编例子（Example Assembly）</h2>
-<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/f422757219fc2842a7d647b2bf5866cc_Slide11.png" alt="Example Assembly" width="70%"/>
-<p>一次 ADDC 的完整宏展开链：格式与 opcode 知识封在宏体里。换一套宏定义，UASM 可服务几乎任意 ISA。</p>
-<h2 id="11-Beta-指令的-UASM-宏（UASM-Macros-for-Beta-Instructions）">11. Beta 指令的 UASM 宏（UASM Macros for Beta Instructions）</h2>
-<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/8516efbb264d4ad0d7997803c2d48680_Slide12.png" alt="UASM Macros for Beta Instructions" width="70%"/>
-<p>定义在 <code>beta.uasm</code>（实验会 include）。便利宏：分支常丢弃 PC+4 → 两参数形式默认 Rc=R31，少打字、更易读。</p>
-<h2 id="12-伪指令（Pseudoinstructions）">12. 伪指令（Pseudoinstructions）</h2>
-<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/65e400955a1b5b4895381a58f06fc610_Slide13.png" alt="Pseudoinstructions" width="70%"/>
-<p>可读性宏：<code>BR()</code> 代替 <code>BEQ(R31,…)</code>；<code>BF</code>/<code>BT</code> 配合比较结果；<code>PUSH</code>/<code>POP</code> 展开为多指令操作 SP 栈。称 <strong>pseudoinstructions</strong>：表面上更大指令集，底层仍是 L09 那套。</p>
-<h2 id="13-用伪指令写阶乘（Factorial-with-Pseudoinstructions）">13. 用伪指令写阶乘（Factorial with Pseudoinstructions）</h2>
-<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/857deedf5de26daff99d1f03ecc9811e_Slide14.png" alt="Factorial with Pseudoinstructions" width="70%"/>
-<p>例：<code>CMOVE</code> 表示“装小常数”，比展开后的 <code>ADDC</code>（加到 0）更易懂。减少认知噪音长期受益。</p>
-<h2 id="14-原始数据（Raw-Data）">14. 原始数据（Raw Data）</h2>
-<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/0b60eaa46fdf228d08013f5feb045bea_Slide15.png" alt="Raw Data" width="70%"/>
-<p><code>LONG</code> 分配并初始化数据；标号记地址（如 N→0，factN→4）。<code>LD</code> 便利宏默认 Ra=R31：地址 = 0 + 常数（标号值）→ 把该处字装入寄存器。</p>
-<h2 id="15-UASM-表达式与布局（UASM-Expressions-and-Layout）">15. UASM 表达式与布局（UASM Expressions and Layout）</h2>
-<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/035604ee11225a633969f53fcbb57b2d_Slide16.png" alt="UASM Expressions and Layout" width="70%"/>
-<p>表达式在<strong>汇编时</strong>求值，不生成运行时 ADD/MUL。特殊符号 <strong><code>.</code>（dot）</strong> = 下一个将填充的地址；初值 0，每写一字节递增。可赋 <code>.</code> 指定放置位置；<code>k:</code> 等价 <code>k=.</code>；也可增大 <code>.</code> 预留未初始化数组空间。</p>
-<h2 id="16-小结：汇编语言（Summary-Assembly-Language）">16. 小结：汇编语言（Summary: Assembly Language）</h2>
-<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/613eedef9d85df82875095b9c774ac69_Slide17.png" alt="Summary: Assembly Language" width="70%"/>
-<p>汇编 = 方便生成指令/数据二进制并跟踪地址。UASM：值、符号、标号、宏、<code>.</code>。鸡生蛋：第一个汇编器靠<strong>手工</strong>汇编二进制，再逐步加符号/宏等特性——且务必备份二进制。</p>
-<h2 id="17-通用性？（Universality-）">17. 通用性？（Universality?）</h2>
-<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/e83fbfbf84ebbf1ca81bd369302a9383_Slide18.png" alt="Universality" width="70%"/>
-<p>NAND 对布尔函数通用。ISA 是否通用？能解 FSM 能解的问题吗？有 FSM 不能解的吗？Beta 能否解？答案依赖计算的数学模型。</p>
-<h2 id="18-计算模型（Models-of-Computation）">18. 计算模型（Models of Computation）</h2>
-<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/1a65599ea4c3afa548260678f83ad3c3_Slide19.png" alt="Models of Computation" width="70%"/>
-<p>CS 根源之一：比较各模型能表示的计算类，寻找<strong>通用模型</strong>——凡其它良构模型能描述的，通用模型也能。候选：<strong>FSM</strong>（时序逻辑可建；可用布尔与转移图 100% 预测行为）。FSM 是否万能数字计算装置？</p>
-<h2 id="19-FSM-的局限（FSM-Limitations）">19. FSM 的局限（FSM Limitations）</h2>
-<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/a495352d18e5d088dee2facf98155a6c_Slide20.png" alt="FSM Limitations" width="70%"/>
-<p>括号匹配：判定括号串是否良构（每个开括号有对应闭括号）。FSM 用有限状态记历史——括号检查需计数未匹配开括号，但状态数有上限 → 输入开括号过多则无法正确判定。</p>
-<p><strong>有限性</strong>限制了需<strong>无界计数</strong>的问题。转向 Alan Turing 的模型。</p>
-<h2 id="20-图灵机（Turing-Machines）">20. 图灵机（Turing Machines）</h2>
-<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/e12185e24dfe7c3f9267fd7cf08f029d_Slide21.png" alt="Turing Machines" width="70%"/>
-<p>1930 年代 Turing 提出：FSM + <strong>无限纸带</strong>（可读写）。输入编码在带上；FSM 读写、改态、写答案后停机 → <strong>图灵机（TM）</strong>。</p>
-<p>有限非空白输入可编码成大整数；TM 实现整数到整数的函数。FSM 真值表可枚举并赋索引 → 谈“TM 347 在输入 51 上得 42”。</p>
-<h2 id="21-其它计算模型（Other-Models-of-Computation）">21. 其它计算模型（Other Models of Computation）</h2>
-<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/71d314029f6449c597a42380c7a383c1_Slide22.png" alt="Other Models of Computation" width="70%"/>
-<p>Kleene、Post、Turing 等（Church 学生）探索递归函数、字符串重写、λ 演算等，并关注<strong>不可实现机解决的问题</strong>——亦即刻画可解决类。</p>
-<h2 id="22-可计算性？（Computability-）">22. 可计算性？（Computability?）</h2>
-<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/fe8ca2961d2c0971aa4be57e6057a2f5_Slide23.png" alt="Computability" width="70%"/>
-<p>各模型能算的整数函数集相同（可互译）。<strong>Church 论题</strong>：凡可实现机可算的离散函数，皆可由某 TM 计算。尚无严格证明，但被普遍接受。“可计算”≈“某 TM 可计算”。不可计算函数见本讲可选视频。</p>
-<h2 id="23-众多图灵机！（Turing-Machines-Galore-）">23. 众多图灵机！（Turing Machines Galore!）</h2>
-<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/95a9079735c92bc2f872124cd1ed99e4_Slide24.png" alt="Turing Machines Galore" width="70%"/>
-<p>每种想做的计算对应一台（不同）TM。这对通用计算机设计有何启示？是否有些计算永远需要专用机？</p>
-<h2 id="24-通用函数（The-Universal-Function）">24. 通用函数（The Universal Function）</h2>
-<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/6354befe84e3d03feae8ffdf6f3e66bd_Slide25.png" alt="The Universal Function" width="70%"/>
-<p>希望有 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>U</mi><mo stretchy="false">(</mo><mi>k</mi><mo separator="true">,</mo><mi>j</mi><mo stretchy="false">)</mo><mo>=</mo></mrow><annotation encoding="application/x-tex">U(k,j)=</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">U</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0572em;">j</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span></span></span></span> 运行 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mi>k</mi></msub></mrow><annotation encoding="application/x-tex">T_k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 于输入 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>j</mi></mrow><annotation encoding="application/x-tex">j</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.854em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0572em;">j</span></span></span></span> 的结果。<strong><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>U</mi></mrow><annotation encoding="application/x-tex">U</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">U</span></span></span></span> 可计算</strong>：存在通用图灵机 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mi>U</mi></msub></mrow><annotation encoding="application/x-tex">T_U</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.109em;">U</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>（且有无穷多；已知最小者约 4 态、6 带符号）。一台通用机可完成任意 TM 能做的计算。</p>
-<h2 id="25-通用性（Universality）">25. 通用性（Universality）</h2>
-<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/45b7e7afe667521b9394434a076a3aed_Slide26.png" alt="Universality" width="70%"/>
-<p><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi></mrow><annotation encoding="application/x-tex">k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span></span></span></span> 编码“程序”（某 TM 描述），<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>j</mi></mrow><annotation encoding="application/x-tex">j</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.854em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0572em;">j</span></span></span></span> 编码数据；<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mi>U</mi></msub></mrow><annotation encoding="application/x-tex">T_U</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.109em;">U</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> <strong>解释</strong>程序、模拟 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mi>k</mi></msub></mrow><annotation encoding="application/x-tex">T_k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>。解释编码计算 = 存储程序计算机的核心思想。</p>
-<h2 id="26-图灵通用性（Turing-Universality）">26. 图灵通用性（Turing Universality）</h2>
-<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/1d35275217e5f639a6b93e67cedf1af2_Slide27.png" alt="Turing Universality" width="70%"/>
-<p>通用 TM 是现代通用计算机的范式。证明 ISA 图灵通用：展示能模拟某已知通用 TM。实际机器内存有限 → 仅对放得下的输入等价。门槛不高：<strong>有条件分支 + 简单算术</strong> 通常即足够。</p>
-<h2 id="27-编码算法：CS-关键（Coded-Algorithms-Key-to-CS）">27. 编码算法：CS 关键（Coded Algorithms: Key to CS）</h2>
-<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/fca78e4837f83e1311ef1233555c19e1_Slide28.png" alt="Coded Algorithms: Key to CS" width="70%"/>
-<p>程序可作为另一程序的数据 → <strong>编译</strong>（高级语言→汇编）、软件组件复用、设计面向任务的语言。结论：拟建引擎能做任意可实现机上的计算；通用 TM 为存储程序机铺路 → <strong>Beta ISA 够用</strong>。</p>
-<h2 id="28-不可计算！（Uncomputability-）">28. 不可计算！（Uncomputability!）</h2>
-<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/a8ad6ba1913bf75c84feb13ca9621039_Slide29.png" alt="Uncomputability" width="70%"/>
-<p>存在良定义离散函数，<strong>无任何 TM</strong> 能在有限步对任意有限输入算出 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>f</mi><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">f(x)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.1076em;">f</span><span class="mopen">(</span><span class="mord mathnormal">x</span><span class="mclose">)</span></span></span></span>——可证明算法不存在。最著名：<strong>停机函数</strong>——给定 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mi>k</mi><mo separator="true">,</mo><mi>j</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(k,j)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0572em;">j</span><span class="mclose">)</span></span></span></span>，判定第 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi></mrow><annotation encoding="application/x-tex">k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span></span></span></span> 个 TM 在输入 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>j</mi></mrow><annotation encoding="application/x-tex">j</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.854em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0572em;">j</span></span></span></span> 上是停机还是永远循环。</p>
-<h2 id="29-为何-f-H-不可计算（Why-fH-is-Uncomputable）">29. 为何 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>f</mi><mi>H</mi></msub></mrow><annotation encoding="application/x-tex">f_H</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1076em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0813em;">H</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 不可计算（Why fH is Uncomputable）</h2>
-<img src="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/8f25fca4a51591b03276d60411d27f63_Slide30.png" alt="Why fH is Uncomputable" width="70%"/>
-<p>反证：若停机函数可算，则有 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mi>H</mi></msub></mrow><annotation encoding="application/x-tex">T_H</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0813em;">H</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>。构造“nasty”机 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mi>N</mi></msub></mrow><annotation encoding="application/x-tex">T_N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.109em;">N</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>：<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mi>N</mi></msub><mo stretchy="false">[</mo><mi>X</mi><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">T_N[X]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.109em;">N</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">[</span><span class="mord mathnormal" style="margin-right:0.0785em;">X</span><span class="mclose">]</span></span></span></span> 在 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mi>X</mi></msub><mo stretchy="false">[</mo><mi>X</mi><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">T_X[X]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0785em;">X</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">[</span><span class="mord mathnormal" style="margin-right:0.0785em;">X</span><span class="mclose">]</span></span></span></span> 停机时循环，在 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mi>X</mi></msub><mo stretchy="false">[</mo><mi>X</mi><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">T_X[X]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0785em;">X</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">[</span><span class="mord mathnormal" style="margin-right:0.0785em;">X</span><span class="mclose">]</span></span></span></span> 循环时停机（靠 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mi>H</mi></msub></mrow><annotation encoding="application/x-tex">T_H</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0813em;">H</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 查询）。再喂 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span></span></span></span> 给 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mi>N</mi></msub></mrow><annotation encoding="application/x-tex">T_N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.109em;">N</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>：<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mi>N</mi></msub><mo stretchy="false">[</mo><mi>N</mi><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">T_N[N]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.109em;">N</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">[</span><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="mclose">]</span></span></span></span> 必须既停又不停 → 矛盾。故 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mi>H</mi></msub></mrow><annotation encoding="application/x-tex">T_H</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0813em;">H</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 不存在，停机函数不可计算。</p>
-
-      
-    </div>
-
-    
-    
-    
-      <footer class="post-footer">
-        <div class="post-eof"></div>
-      </footer>
-  </article>
-  
-  
-  
-
 
   
   <nav class="pagination">
@@ -2311,7 +2363,7 @@
       <div class="site-state-item site-state-posts">
           <a href="/blog/archives/">
         
-          <span class="site-state-item-count">151</span>
+          <span class="site-state-item-count">152</span>
           <span class="site-state-item-name">posts</span>
         </a>
       </div>
@@ -2324,7 +2376,7 @@
       <div class="site-state-item site-state-tags">
             <a href="/blog/tags/">
           
-        <span class="site-state-item-count">46</span>
+        <span class="site-state-item-count">48</span>
         <span class="site-state-item-name">tags</span></a>
       </div>
   </nav>
