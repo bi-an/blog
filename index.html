@@ -219,7 +219,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-25 01:48:35" itemprop="dateModified" datetime="2026-12-25T01:48:35+00:00">2026-12-25</time>
+                <time title="Modified: 2026-12-25 02:17:07" itemprop="dateModified" datetime="2026-12-25T02:17:07+00:00">2026-12-25</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -336,7 +336,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-25 01:48:35" itemprop="dateModified" datetime="2026-12-25T01:48:35+00:00">2026-12-25</time>
+                <time title="Modified: 2026-12-25 02:17:07" itemprop="dateModified" datetime="2026-12-25T02:17:07+00:00">2026-12-25</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -389,20 +389,28 @@
 <p>在编写守护进程程序时需遵循一些基本规则，以防止产生不必要的交互作用。</p>
 <ol>
 <li>调用 <code>umask</code> 将文件模式创建屏蔽字设置为一个已知值（通常是 0 ，不屏蔽）。因为继承来的权限可能不符合预期。如果守护进程调用的库函数创建了文件，那么守护进程可能会提前将文件模式创建屏蔽字设置为限制性更强的值（如 007 ），因为该库函数可能没有显式参数来设置权限。</li>
-<li>调用 <code>fork</code> ，然后使父进程 <code>exit</code>。这么做实现了：(1) 如果该守护进程是作为一条简单的 shell 命令启动的，那么父进程终止会让 shell 认为这条命令已经执行完毕。 (2) 虽然子进程继承了父进程的进程组 ID ，但获得了一个新的进程 ID ，这就保证了子进程不是进程组的组长进程。这是下面要进行的 <code>setsid</code> 调用的先决条件。<br>
-  &gt; <code>setsid</code> 要求调用者不得是进程组的组长，这是因为进程组组长不能直接从当前 Session 脱离并创建一个新的 Session ，否则会破坏进程组与 Session 之间的归属关系。<br>
-  &gt; <code>setsid</code> 调用时，内核会尝试<br>
-  &gt; 1. 创建一个新的 Session 。<br>
-  &gt; 2. 将调用进程变成新 Session 的 Session Leader 。<br>
-  &gt; 3. 创建一个新的进程组。<br>
-  &gt; 4. 将调用进程变成新进程组的 Process Group Leader 。<br>
-  &gt; 因此调用成功后，<code>PID = PGID = SID</code>。</li>
-<li>调用 <code>setsid</code> 创建一个新会话。然后 TODO ，使调用进程： (a) 成为新会话的首进程， (b) 成为一个新进程组的组长进程， (b) 没有控制终端。<br>
-  &gt; 在基于 System V 的系统中，有些人建议在此时再次 <code>fork</code> ，终止父进程，继续使用子进程中的守护进程。<br>
-  &gt; 这就保证了该守护进程不是会话首进程，于是按照 System V 规则（TODO）可以防止它取得控制终端。<br>
-  &gt; 为了避免取得控制终端的另一种方法是，无论何时打开一个终端设备，都一定要指定 <code>O_NOCTTY</code> 。</li>
+<li>调用 <code>fork</code> ，然后使父进程 <code>exit</code>。这么做实现了：(1) 如果该守护进程是作为一条简单的 shell 命令启动的，那么父进程终止会让 shell 认为这条命令已经执行完毕。 (2) 虽然子进程继承了父进程的进程组 ID ，但获得了一个新的进程 ID ，这就保证了子进程不是进程组的组长进程。这是下面要进行的 <code>setsid</code> 调用的先决条件。
+<blockquote>
+<p><code>setsid</code> 要求调用者不得是进程组的组长。这是因为进程组组长不能直接从当前 Session 脱离并创建一个新的  Session ，否则会破坏进程组与 Session 之间的归属关系。<br>
+<code>setsid</code> 调用时，内核会尝试</p>
+<ol>
+<li>创建一个新的 Session 。</li>
+<li>将调用进程变成新 Session 的 Session Leader 。</li>
+<li>创建一个新的进程组。</li>
+<li>将调用进程变成新进程组的 Process Group Leader 。<br>
+因此调用成功后，<code>PID = PGID = SID</code>。</li>
+</ol>
+</blockquote>
+</li>
+<li>调用 <code>setsid</code> 创建一个新会话。然后 TODO ，使调用进程： (a) 成为新会话的首进程， (b) 成为一个新进程组的组长进程， (b) 没有控制终端。
+<blockquote>
+<p>在基于 System V 的系统中，有些人建议在此时再次 <code>fork</code> ，终止父进程，继续使用子进程中的守护进程。<br>
+这就保证了该守护进程不是会话首进程，于是按照 System V 规则（TODO）可以防止它取得控制终端。<br>
+为了避免取得控制终端的另一种方法是，无论何时打开一个终端设备，都一定要指定 <code>O_NOCTTY</code> 。</p>
+</blockquote>
+</li>
 <li>将当前工作目录改为根目录。从父进程处继承来的当前目录可能在一个挂在的文件系统中。因为守护进程通常在系统再引导之前是一直存在的，所以如果守护进程的当前工作目录再一个挂在文件系统中，那么该文件系统就不能被卸载。<br>
-  或者，某些守护进程还可能会把当前的工作目录更改到某个指定位置，并在此位置进行它们的全部工作。</li>
+或者，某些守护进程还可能会把当前的工作目录更改到某个指定位置，并在此位置进行它们的全部工作。</li>
 <li>关闭不再需要的（继承来的）文件描述符。可以调用 <code>open_max</code> 函数或 <code>getrlimit</code> 函数来判定最高文件描述符，并关闭直到该值的所有描述符。</li>
 <li>某些守护进程打开 <code>/dev/null</code> 使其具有文件描述符 0 、 1 和 2 ，这样，任何一个试图读标准输入、写标准输出或标准错误的库例程都不会产生任何效果。因为守护进程并不与终端设备相关联，所以其输出无处显示，也无处从交互式用户那里接收输入。即使守护进程是从交互式会话启动的，但是守护进程是在后台运行的，所以登录会话的终止并不影响守护进程。</li>
 </ol>
@@ -456,7 +464,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-25 01:48:35" itemprop="dateModified" datetime="2026-12-25T01:48:35+00:00">2026-12-25</time>
+                <time title="Modified: 2026-12-25 02:17:07" itemprop="dateModified" datetime="2026-12-25T02:17:07+00:00">2026-12-25</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -633,7 +641,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-25 01:48:35" itemprop="dateModified" datetime="2026-12-25T01:48:35+00:00">2026-12-25</time>
+                <time title="Modified: 2026-12-25 02:17:07" itemprop="dateModified" datetime="2026-12-25T02:17:07+00:00">2026-12-25</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -850,7 +858,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-25 01:48:35" itemprop="dateModified" datetime="2026-12-25T01:48:35+00:00">2026-12-25</time>
+                <time title="Modified: 2026-12-25 02:17:07" itemprop="dateModified" datetime="2026-12-25T02:17:07+00:00">2026-12-25</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -932,7 +940,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-25 01:48:35" itemprop="dateModified" datetime="2026-12-25T01:48:35+00:00">2026-12-25</time>
+                <time title="Modified: 2026-12-25 02:17:07" itemprop="dateModified" datetime="2026-12-25T02:17:07+00:00">2026-12-25</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -1013,7 +1021,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-25 01:48:35" itemprop="dateModified" datetime="2026-12-25T01:48:35+00:00">2026-12-25</time>
+                <time title="Modified: 2026-12-25 02:17:07" itemprop="dateModified" datetime="2026-12-25T02:17:07+00:00">2026-12-25</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -1186,7 +1194,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-25 01:48:35" itemprop="dateModified" datetime="2026-12-25T01:48:35+00:00">2026-12-25</time>
+                <time title="Modified: 2026-12-25 02:17:07" itemprop="dateModified" datetime="2026-12-25T02:17:07+00:00">2026-12-25</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -1384,7 +1392,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-25 01:48:35" itemprop="dateModified" datetime="2026-12-25T01:48:35+00:00">2026-12-25</time>
+                <time title="Modified: 2026-12-25 02:17:07" itemprop="dateModified" datetime="2026-12-25T02:17:07+00:00">2026-12-25</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
@@ -1675,7 +1683,7 @@
                   <i class="far fa-calendar-check"></i>
                 </span>
                 <span class="post-meta-item-text">Edited on</span>
-                <time title="Modified: 2026-12-25 01:48:35" itemprop="dateModified" datetime="2026-12-25T01:48:35+00:00">2026-12-25</time>
+                <time title="Modified: 2026-12-25 02:17:07" itemprop="dateModified" datetime="2026-12-25T02:17:07+00:00">2026-12-25</time>
               </span>
             <span class="post-meta-item">
               <span class="post-meta-item-icon">
